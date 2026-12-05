@@ -1,6 +1,6 @@
 ---
 name: commit-writer
-description: Generates a Conventional Commit message for the staged diff on a cheap model. Used by the git-commit skill.
+description: Generates a Conventional Commit message for the staged diff on a cheap model. Use when the user asks for a commit message.
 tools: read, bash
 models:
     - mistral-vibe/mistral-small-latest
