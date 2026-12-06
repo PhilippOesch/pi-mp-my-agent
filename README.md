@@ -24,7 +24,7 @@ pi install ./path/to/pi-config
 
 ## Recommended companion package
 
-The `scout` agent declares the `web_search` tool. Install
+The `explorer` agent declares the `web_search` tool. Install
 [pi-web-access](https://github.com/nicobailon/pi-web-access) to enable it:
 
 ```bash
