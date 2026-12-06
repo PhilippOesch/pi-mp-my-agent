@@ -22,6 +22,18 @@ pi install ./path/to/pi-config
 - `themes/` — Custom themes
 - `agents/` — Subagent definitions loaded by the `subagents` extension
 
+## Recommended companion package
+
+The `scout` agent declares the `web_search` tool. Install
+[pi-web-access](https://github.com/nicobailon/pi-web-access) to enable it:
+
+```bash
+pi install npm:pi-web-access
+```
+
+Without it, Pi ignores the unknown tool name and `scout` runs with its
+default tools. Nothing else in this package requires it.
+
 ## Favorite models
 
 The `favorite-models` extension adds a favorites-first model picker with cost
