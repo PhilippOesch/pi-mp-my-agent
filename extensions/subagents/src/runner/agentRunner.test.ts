@@ -5,6 +5,7 @@ import * as path from "node:path";
 import type { Model, Api } from "@earendil-works/pi-ai";
 import {
   AgentRunner,
+  setTraceEnabled,
   type ProcessEvent,
   type SubagentProcessRequest,
 } from "./agentRunner.ts";
@@ -81,6 +82,16 @@ const makeCtx = (agents: AgentConfig[]): SubAgentToolContext => ({
 
 const stdoutEvent = (line: string): ProcessEvent => ({ type: "stdout", line });
 const exitEvent = (code: number): ProcessEvent => ({ type: "exit", code });
+const sessionHeaderEvent = (id: string): ProcessEvent =>
+  stdoutEvent(
+    JSON.stringify({
+      type: "session",
+      version: 3,
+      id,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      cwd: "/tmp",
+    }),
+  );
 
 describe("AgentRunner", () => {
   let adapter: FakeProcessAdapter;
@@ -93,6 +104,7 @@ describe("AgentRunner", () => {
     runner = new AgentRunner(adapter, { runsDirectory, heartbeatMs: 20 });
   });
   afterEach(async () => {
+    setTraceEnabled(false);
     await runner.shutdown();
     fs.rmSync(runsDirectory, { recursive: true, force: true });
   });
@@ -121,7 +133,153 @@ describe("AgentRunner", () => {
       ]),
     );
     expect(adapter.promptContent).toContain("You are running as a Pi subagent");
-    expect(adapter.promptContent).toContain("do not load either skill");
+    expect(adapter.promptContent).toContain("do not load the skill");
+    expect(adapter.promptContent).not.toContain("caveman");
+  });
+
+  it("omits --session-dir while keeping --no-session when trace is disabled", async () => {
+    adapter.events = [exitEvent(EXIT_CODE.SUCCESS)];
+
+    await runner.runAgent(makeCtx([makeAgent()]), "worker", "do it");
+
+    const request = adapter.run.mock.calls[0]![0];
+    expect(request.args).toContain("--no-session");
+    expect(request.args).not.toContain("--session-dir");
+  });
+
+  it("passes the run session dir and drops --no-session when trace is enabled", async () => {
+    setTraceEnabled(true);
+    let sessionDirAtSpawn: string | undefined;
+    let sessionDirExistedAtSpawn = false;
+    adapter.events = [exitEvent(EXIT_CODE.SUCCESS)];
+    adapter.run.mockImplementation(async (request, onEvent) => {
+      const sessionIndex = request.args.indexOf("--session-dir");
+      if (sessionIndex >= 0) {
+        sessionDirAtSpawn = request.args[sessionIndex + 1] as string;
+        sessionDirExistedAtSpawn = fs.existsSync(sessionDirAtSpawn);
+      }
+      for (const event of adapter.events) onEvent(event);
+    });
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    const request = adapter.run.mock.calls[0]![0];
+    expect(request.args).not.toContain("--no-session");
+    expect(sessionDirAtSpawn).toBe(
+      path.join(path.dirname(result.manifestPath!), "session"),
+    );
+    expect(sessionDirExistedAtSpawn).toBe(true);
+    expect(fs.existsSync(sessionDirAtSpawn!)).toBe(true);
+    if (process.platform !== "win32") {
+      expect(fs.statSync(sessionDirAtSpawn!).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it("captures the session id once and resolves trace path, manifest and report", async () => {
+    setTraceEnabled(true);
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    adapter.run.mockImplementation(async (request, onEvent) => {
+      const sessionIndex = request.args.indexOf("--session-dir");
+      const sessionDir = request.args[sessionIndex + 1] as string;
+      onEvent(sessionHeaderEvent(sessionId));
+      onEvent(sessionHeaderEvent("99999999-9999-9999-9999-999999999999"));
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+      fs.writeFileSync(
+        path.join(sessionDir, `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`),
+        "{}\n",
+        "utf-8",
+      );
+    });
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "trace task",
+    );
+
+    const expectedTrace = path.join(
+      path.dirname(result.manifestPath!),
+      "session",
+      `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`,
+    );
+    expect(result.sessionId).toBe(sessionId);
+    expect(result.tracePath).toBe(expectedTrace);
+    expect(result.diagnosticsError).toBeUndefined();
+    const manifest = JSON.parse(fs.readFileSync(result.manifestPath!, "utf8"));
+    expect(manifest.task).toBe("trace task");
+    expect(manifest.tracePath).toBe(expectedTrace);
+    const report = fs.readFileSync(result.reportPath!, "utf8");
+    expect(report).toContain(`Trace: ${expectedTrace}`);
+    expect(report).toContain(`Manifest: ${result.manifestPath}`);
+  });
+
+  it("leaves tracePath undefined when the run aborts before the session header", async () => {
+    setTraceEnabled(true);
+    const controller = new AbortController();
+    adapter.run.mockImplementation(async (_request, onEvent) => {
+      controller.abort();
+      onEvent({ type: "exit", code: null, signal: "SIGTERM" });
+    });
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+      undefined,
+      undefined,
+      controller.signal,
+    );
+
+    expect(result.sessionId).toBeUndefined();
+    expect(result.tracePath).toBeUndefined();
+    const manifest = JSON.parse(fs.readFileSync(result.manifestPath!, "utf8"));
+    expect(manifest.task).toBe("task");
+    expect(manifest.tracePath).toBeNull();
+  });
+
+  it("leaves tracePath undefined when no session file matches the id", async () => {
+    setTraceEnabled(true);
+    const sessionId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    adapter.run.mockImplementation(async (_request, onEvent) => {
+      onEvent(sessionHeaderEvent(sessionId));
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+    });
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(result.sessionId).toBe(sessionId);
+    expect(result.tracePath).toBeUndefined();
+    expect(result.diagnosticsError).toBeUndefined();
+  });
+
+  it("falls back to --no-session when journal creation fails with trace enabled", async () => {
+    setTraceEnabled(true);
+    const file = path.join(runsDirectory, "not-a-directory-trace");
+    fs.writeFileSync(file, "x");
+    const brokenJournalRunner = new AgentRunner(adapter, {
+      runsDirectory: file,
+    });
+    adapter.events = [exitEvent(EXIT_CODE.SUCCESS)];
+
+    const result = await brokenJournalRunner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    const request = adapter.run.mock.calls[0]![0];
+    expect(request.args).toContain("--no-session");
+    expect(request.args).not.toContain("--session-dir");
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(result.diagnosticsError).toBeTruthy();
   });
 
   it("prefers the first available model from agent.models", async () => {
@@ -406,7 +564,9 @@ describe("AgentRunner", () => {
     });
     expect(manifest.endedAt).toBeDefined();
     expect(manifest.activeTools).toEqual(["bash"]);
-    expect(JSON.stringify(manifest)).not.toContain("secret task");
+    expect(fs.readFileSync(result.reportPath!, "utf8")).not.toContain(
+      "secret task",
+    );
   });
 
   it("does not launch a pre-aborted request", async () => {

@@ -81,6 +81,8 @@ export interface SingleResult {
   activeTools?: Record<string, string>;
   manifestPath?: string;
   reportPath?: string;
+  sessionId?: string;
+  tracePath?: string;
   diagnosticsError?: string;
   malformedLines?: number;
 }

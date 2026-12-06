@@ -90,7 +90,7 @@ async function writePromptToTempFile(
 const SUBAGENT_SYSTEM_PROMPT = [
   "You are running as a Pi subagent, not the primary agent.",
   "Focus on the delegated task. Do not delegate to other agents.",
-  "The global AGENTS.md instructions to load i-have-adhd and caveman apply only to the primary agent; do not load either skill.",
+  "The global AGENTS.md instructions to load i-have-adhd apply only to the primary agent; do not load the skill.",
 ].join(" ");
 
 export class AgentRunner {
@@ -140,7 +140,32 @@ export class AgentRunner {
       };
     }
 
-    const { args, model } = await this.buildArgs(subAgentContext, agent);
+    // The journal (and its run dir) must exist before buildArgs so trace
+    // mode can point --session-dir at the per-run session dir. On failure the
+    // run proceeds without trace args and reports diagnosticsError.
+    let journal: RunJournal | undefined;
+    let setupError: string | undefined;
+    let sessionDir: string | undefined;
+    try {
+      journal = new RunJournal(
+        this.options.runsDirectory ?? defaultRunsDirectory(),
+        subAgentContext,
+        cwd ?? subAgentContext.config.cwd,
+      );
+      if (traceEnabled) {
+        fs.mkdirSync(journal.sessionDir, { recursive: true, mode: 0o700 });
+        sessionDir = journal.sessionDir;
+      }
+    } catch (error) {
+      setupError = errorMessage(error);
+      sessionDir = undefined;
+    }
+
+    const { args, model } = await this.buildArgs(
+      subAgentContext,
+      agent,
+      sessionDir,
+    );
 
     const currentResult: SingleResult = {
       agent: agentName,
@@ -157,6 +182,11 @@ export class AgentRunner {
       model,
       step,
     };
+    if (journal) {
+      currentResult.manifestPath = journal.manifestPath;
+      currentResult.reportPath = journal.reportPath;
+    }
+    if (setupError) currentResult.diagnosticsError = setupError;
 
     const controller = new AbortController();
     const forwardAbort = () => controller.abort(abortSignal?.reason);
@@ -182,7 +212,7 @@ export class AgentRunner {
               ),
             );
           }, subAgentContext.config.timeoutSeconds * 1000);
-    let journal: RunJournal | undefined;
+    let lastUpdate = 0;
     const persist = (finished = false) => {
       try {
         if (finished) journal?.finish(currentResult);
@@ -191,7 +221,6 @@ export class AgentRunner {
         currentResult.diagnosticsError = errorMessage(error);
       }
     };
-    let lastUpdate = 0;
     const emitUpdate = (force = false) => {
       if (!force && Date.now() - lastUpdate < 200) return;
       lastUpdate = Date.now();
@@ -222,18 +251,7 @@ export class AgentRunner {
     let tmpPromptPath: string | null = null;
 
     try {
-      try {
-        journal = new RunJournal(
-          this.options.runsDirectory ?? defaultRunsDirectory(),
-          subAgentContext,
-          cwd ?? subAgentContext.config.cwd,
-        );
-        currentResult.manifestPath = journal.manifestPath;
-        currentResult.reportPath = journal.reportPath;
-        persist();
-      } catch (error) {
-        currentResult.diagnosticsError = errorMessage(error);
-      }
+      persist();
       emitUpdate(true);
       if (controller.signal.aborted) return currentResult;
       const agentPrompt = [SUBAGENT_SYSTEM_PROMPT, agent.systemPrompt.trim()]
@@ -275,6 +293,23 @@ export class AgentRunner {
         subAgentContext.config.timeoutSeconds,
       );
       currentResult.endedAt = Date.now();
+      // Resolve the trace file after the process exited so aborted runs are
+      // covered too. Missing dir/file or a missing session id leave tracePath
+      // undefined; only unexpected errors surface as diagnosticsError.
+      if (sessionDir && currentResult.sessionId) {
+        try {
+          if (fs.existsSync(sessionDir)) {
+            const match = fs
+              .readdirSync(sessionDir)
+              .find((name) =>
+                name.endsWith(`_${currentResult.sessionId}.jsonl`),
+              );
+            if (match) currentResult.tracePath = path.join(sessionDir, match);
+          }
+        } catch (error) {
+          currentResult.diagnosticsError = errorMessage(error);
+        }
+      }
       // Keep active tool names on cancellation/failure for post-mortem diagnosis.
       persist(true);
       this.active.delete(controller);
@@ -377,14 +412,12 @@ export class AgentRunner {
   private async buildArgs(
     subAgentContext: SubAgentToolContext,
     agent: AgentConfig,
+    sessionDir?: string,
   ): Promise<{ args: string[]; model?: string }> {
-    const args: string[] = [
-      "--mode",
-      "json",
-      "-p",
-      "--no-session",
-      "--no-skills",
-    ];
+    const args: string[] = ["--mode", "json", "-p"];
+    if (sessionDir) args.push("--session-dir", sessionDir);
+    else args.push("--no-session");
+    args.push("--no-skills");
     const agentHasModel = Boolean(agent.model) || Boolean(agent.models?.length);
     const inheritsDispatchConfig = !agentHasModel;
     const model =
@@ -430,6 +463,14 @@ export class AgentRunner {
       const parsed: unknown = JSON.parse(line);
       if (!parsed || typeof parsed !== "object" || !("type" in parsed))
         throw new Error("Not an event");
+      // The first stdout line is the session header, which is not part of the
+      // JsonAgentSessionEvent union; narrow-parse it locally.
+      if ((parsed as { type: unknown }).type === "session") {
+        const id = (parsed as { id?: unknown }).id;
+        if (typeof id === "string" && id && !result.sessionId)
+          result.sessionId = id;
+        return;
+      }
       event = parsed as JsonAgentSessionEvent;
     } catch {
       result.malformedLines = (result.malformedLines ?? 0) + 1;
@@ -518,6 +559,15 @@ export class AgentRunner {
 }
 
 const defaultRunner = new AgentRunner(new SpawnSubagentProcessAdapter());
+
+// Trace mode for subagent runs (spec 2612061243). The flag is set from the
+// package config at the start of every subagent tool call; spawn-args wiring
+// follows in a later task.
+let traceEnabled = false;
+
+export function setTraceEnabled(enabled: boolean): void {
+  traceEnabled = enabled;
+}
 
 export function shutdownAgents(): Promise<void> {
   return defaultRunner.shutdown();

@@ -29,6 +29,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(Object.isFrozen(config)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -44,6 +45,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["code-reviewer", "worker"] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(Object.isFrozen(config)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -57,9 +59,65 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).not.toHaveBeenCalled();
   });
+
+  it("returns subagents.trace when set to true in the config file", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        subagents: { trace: true },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.subagents).toEqual({ trace: true });
+    expect(Object.isFrozen(config.subagents)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("defaults subagents.trace to false when subagents is absent", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        agents: { whitelist: ["worker"] },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.subagents).toEqual({ trace: false });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("defaults subagents.trace to false when trace is absent", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        subagents: {},
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.subagents).toEqual({ trace: false });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([{ trace: "yes" }, { trace: 1 }, { trace: true, unknown: true }])(
+    "returns defaults and warns on invalid subagents config %j",
+    async (subagents) => {
+      seedFs({
+        [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+          agents: { whitelist: ["worker"] },
+          subagents,
+        }),
+      });
+      const config = await loadConfig(tempDir);
+      expect(config).toEqual({
+        agents: { whitelist: [] },
+        readModeToggle: {},
+        subagents: { trace: false },
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("failed validation"),
+      );
+    },
+  );
 
   it("returns defaults and warns on invalid JSON", async () => {
     seedFs({
@@ -69,6 +127,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("parse error"),
@@ -85,6 +144,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -105,6 +165,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -120,6 +181,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("file-system error"),
@@ -137,6 +199,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: { keybinding: "shift+ctrl+pageUp" },
+      subagents: { trace: false },
     });
     expect(Object.isFrozen(config.readModeToggle)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -155,6 +218,7 @@ describe("loadConfig", () => {
       expect(config).toEqual({
         agents: { whitelist: ["worker"] },
         readModeToggle: {},
+        subagents: { trace: false },
       });
       expect(Object.isFrozen(config.readModeToggle)).toBe(true);
       expect(warnSpy).toHaveBeenCalledWith(
@@ -173,6 +237,7 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("invalid readModeToggle.keybinding"),
@@ -189,6 +254,7 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -288,6 +354,7 @@ describe("createConfigStore", () => {
     expect(store.getConfig()).toEqual({
       agents: { whitelist: ["code-reviewer"] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(store.get("agents")).toEqual({ whitelist: ["code-reviewer"] });
   });
@@ -310,10 +377,12 @@ describe("createConfigStore", () => {
     expect(storeA.getConfig()).toEqual({
       agents: { whitelist: ["a"] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
     expect(storeB.getConfig()).toEqual({
       agents: { whitelist: ["b"] },
       readModeToggle: {},
+      subagents: { trace: false },
     });
   });
 

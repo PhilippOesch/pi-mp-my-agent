@@ -19,7 +19,8 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { registerAwareness } from "./discovery/awareness.ts";
-import { shutdownAgents } from "./runner/agentRunner.ts";
+import { loadConfig } from "../../shared/config.ts";
+import { setTraceEnabled, shutdownAgents } from "./runner/agentRunner.ts";
 import { SubagentDispatch } from "./strategy/dispatch.ts";
 import { createTextResult } from "./result/result.ts";
 import { renderCall, renderResult } from "./ui/render.ts";
@@ -43,6 +44,17 @@ export default function (pi: ExtensionAPI) {
     parameters: SubagentParams,
 
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
+      // Read the package config on every call so trace mode can be toggled
+      // without a reload. loadConfig() itself never rejects (it warns and
+      // returns defaults), but a failure here must never break dispatch:
+      // keep the previous flag and continue.
+      try {
+        const config = await loadConfig();
+        setTraceEnabled(config.subagents.trace);
+      } catch {
+        /* keep previous trace flag */
+      }
+
       const dispatch = new SubagentDispatch(
         ctx,
         params,

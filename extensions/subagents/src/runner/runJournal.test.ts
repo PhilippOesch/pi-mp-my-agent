@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe("RunJournal", () => {
-  it("persists private metadata and all final text blocks, not thinking or the task", () => {
+  it("persists private metadata and all final text blocks, not thinking", () => {
     const journal = new RunJournal(root, context, "/worktree");
     journal.finish(result());
     const manifest = fs.readFileSync(journal.manifestPath, "utf8");
@@ -55,7 +55,7 @@ describe("RunJournal", () => {
     });
     expect(report).toContain("Complete handoff\nFinal findings");
     expect(manifest + report).not.toContain("private reasoning");
-    expect(manifest + report).not.toContain("sensitive task");
+    expect(report).not.toContain("sensitive task");
     if (process.platform !== "win32") {
       expect(fs.statSync(path.dirname(journal.manifestPath)).mode & 0o777).toBe(
         0o700,
@@ -63,6 +63,41 @@ describe("RunJournal", () => {
       expect(fs.statSync(journal.manifestPath).mode & 0o777).toBe(0o600);
       expect(fs.statSync(journal.reportPath).mode & 0o777).toBe(0o600);
     }
+  });
+
+  it("exposes the session dir path without creating the directory", () => {
+    const journal = new RunJournal(root, context, "/worktree");
+    expect(journal.sessionDir).toBe(
+      path.join(path.dirname(journal.manifestPath), "session"),
+    );
+    expect(fs.existsSync(journal.sessionDir)).toBe(false);
+  });
+
+  it("records the task and trace path in checkpoint manifests", () => {
+    const journal = new RunJournal(root, context, "/worktree");
+    const tracePath =
+      "/cache/runs/run-x/session/2026-01-01T00-00-00-000Z_id.jsonl";
+    journal.checkpoint({ ...result(), tracePath } as SingleResult);
+    const manifest = JSON.parse(fs.readFileSync(journal.manifestPath, "utf8"));
+    expect(manifest.task).toBe("sensitive task");
+    expect(manifest.tracePath).toBe(tracePath);
+  });
+
+  it("writes tracePath as null when no trace was resolved", () => {
+    const journal = new RunJournal(root, context, "/worktree");
+    journal.checkpoint(result());
+    const manifest = JSON.parse(fs.readFileSync(journal.manifestPath, "utf8"));
+    expect(manifest.tracePath).toBeNull();
+  });
+
+  it("prints the trace path in the report footer when present", () => {
+    const journal = new RunJournal(root, context, "/worktree");
+    const tracePath =
+      "/cache/runs/run-x/session/2026-01-01T00-00-00-000Z_id.jsonl";
+    journal.finish({ ...result(), tracePath } as SingleResult);
+    const report = fs.readFileSync(journal.reportPath, "utf8");
+    expect(report).toContain(`Trace: ${tracePath}`);
+    expect(report).toContain(`Manifest: ${journal.manifestPath}`);
   });
 
   it("only prunes completed runs older than seven days", () => {

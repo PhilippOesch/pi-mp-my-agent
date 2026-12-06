@@ -76,6 +76,9 @@ Create your own `settings.json`, `keybindings.json`, `blacklist.json`, and
     },
     "readModeToggle": {
         "keybinding": "alt+ctrl+x"
+    },
+    "subagents": {
+        "trace": true
     }
 }
 ```
@@ -92,6 +95,12 @@ console warning and fall back to the default without discarding a valid agent
 whitelist. Run `/reload` after editing this file. Pi handles shortcut conflicts;
 use `/hotkeys` to inspect active shortcuts. Some combinations require terminal
 keyboard protocol support.
+
+`subagents.trace` (default: `false`) makes each subagent run write its full
+context as a Pi session file into the run dir under the subagents cache, linked
+as `tracePath` in the run manifest and report; traces are pruned with the 7-day
+run retention. Use `pi --export <tracePath>` to render an HTML view, or
+`pi --session <tracePath>` to resume the subagent's context.
 
 `mcp.json`, `auth.json`, `trust.json`, `models-store.json`, `memory/`, and
 `sessions/` are generated at runtime and are not tracked.

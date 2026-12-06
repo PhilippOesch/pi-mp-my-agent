@@ -62,6 +62,10 @@ export const PackageConfigSchema = Type.Object(
       { keybinding: Type.Optional(Type.String()) },
       { default: {}, additionalProperties: false },
     ),
+    subagents: Type.Object(
+      { trace: Type.Boolean({ default: false }) },
+      { default: {}, additionalProperties: false },
+    ),
   },
   { default: {}, additionalProperties: false },
 );
@@ -86,6 +90,7 @@ function defaultConfig(): Config {
   return deepFreeze({
     agents: { whitelist: [] },
     readModeToggle: {},
+    subagents: { trace: false },
   });
 }
 

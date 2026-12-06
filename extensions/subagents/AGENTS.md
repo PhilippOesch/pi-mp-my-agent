@@ -21,6 +21,7 @@ Most changes fall into one branch. Start with the branch that matches your task,
 - In save mode, agents with `requiresConfirmation: true` require UI approval before running (`src/index.ts`).
 - Project-local agents (`.pi/agents/*.md`) require interactive confirmation when `agentScope` is `"project"` or `"both"`.
 - Model preference resolution order: first available entry in `models`, then `model`, then the dispatching session's model/thinking level.
+- Trace mode is opt-in via the package config (`subagents.trace`), never default-on; traces are written to `<runDir>/session` via `--session-dir`, never into Pi's default session dir.
 
 ## Agent file format
 
@@ -72,5 +73,5 @@ Use scout to list the files in this directory
 ## Entry points
 
 - `src/index.ts` registers the `subagent` tool, gates privileged/project-local agents, and dispatches to the strategy.
-- `src/runner/agentRunner.ts` writes the agent's system prompt to a temp file, spawns `pi`, streams JSON events, and cleans up in a `finally` block.
+- `src/runner/agentRunner.ts` writes the agent's system prompt to a temp file, spawns `pi`, streams JSON events, and cleans up in a `finally` block. With trace on, `--no-session` is replaced by `--session-dir <runDir>/session`, and the resolved trace path (`*_<sessionId>.jsonl`) lands in `SingleResult`, `manifest.json`, and the report footer.
 - `src/strategy/agentStrategy.ts` implements `single`, `parallel`, and `chain`; parallel uses `mapLimit` from `../../../shared/utils.ts`.

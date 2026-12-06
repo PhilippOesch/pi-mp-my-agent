@@ -21,6 +21,8 @@ export function defaultRunsDirectory(): string {
 export class RunJournal {
   readonly manifestPath: string;
   readonly reportPath: string;
+  /** Per-run session dir for trace mode; created by the runner, not here. */
+  readonly sessionDir: string;
 
   constructor(
     root: string,
@@ -34,6 +36,7 @@ export class RunJournal {
     fs.chmodSync(dir, 0o700);
     this.manifestPath = path.join(dir, "manifest.json");
     this.reportPath = path.join(dir, "report.md");
+    this.sessionDir = path.join(dir, "session");
   }
 
   checkpoint(result: SingleResult): void {
@@ -44,6 +47,7 @@ export class RunJournal {
           version: 1,
           invocationId: this.context.config.invocationId,
           agent: result.agent,
+          task: result.task,
           model: result.model,
           cwd: this.cwd,
           step: result.step,
@@ -62,6 +66,7 @@ export class RunJournal {
           malformedLines: result.malformedLines ?? 0,
           usage: result.usage,
           reportPath: this.reportPath,
+          tracePath: result.tracePath ?? null,
         },
         null,
         2,
@@ -71,7 +76,8 @@ export class RunJournal {
 
   finish(result: SingleResult): void {
     const output = getFinalOutput(result.messages);
-    const report = `# ${result.agent} — ${result.phase}\n\n${output || "No completed assistant output."}\n\n${result.errorMessage ? `Error: ${result.errorMessage}\n\n` : ""}Manifest: ${this.manifestPath}\n`;
+    const traceLine = result.tracePath ? `Trace: ${result.tracePath}\n` : "";
+    const report = `# ${result.agent} — ${result.phase}\n\n${output || "No completed assistant output."}\n\n${result.errorMessage ? `Error: ${result.errorMessage}\n\n` : ""}${traceLine}Manifest: ${this.manifestPath}\n`;
     const bytes = Buffer.from(report);
     // Persist enough for real handoffs, while bounding retained repository data.
     this.write(
