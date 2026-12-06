@@ -15,6 +15,14 @@ vi.mock(
   async () => import("./testing/__mocks__/node:fs/promises.ts"),
 );
 
+const DEFAULT_COMMANDS = [
+  "git commit",
+  "git push",
+  "git merge",
+  "git cherry-pick",
+  "git rebase",
+];
+
 describe("loadConfig", () => {
   const tempDir: string = "some/path";
   let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -29,6 +37,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -46,6 +55,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["code-reviewer", "worker"] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -61,6 +71,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -114,6 +125,7 @@ describe("loadConfig", () => {
       expect(config).toEqual({
         agents: { whitelist: [] },
         readModeToggle: {},
+        commandApproval: { commands: DEFAULT_COMMANDS },
         subagents: { trace: false },
         lsp: { servers: {} },
       });
@@ -131,6 +143,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -149,6 +162,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -171,6 +185,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -188,6 +203,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -207,6 +223,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: { keybinding: "shift+ctrl+pageUp" },
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -227,6 +244,7 @@ describe("loadConfig", () => {
       expect(config).toEqual({
         agents: { whitelist: ["worker"] },
         readModeToggle: {},
+        commandApproval: { commands: DEFAULT_COMMANDS },
         subagents: { trace: false },
         lsp: { servers: {} },
       });
@@ -247,6 +265,7 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -265,6 +284,7 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -319,6 +339,58 @@ describe("loadConfig", () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
+  it.each([{ commands: "nope" }, { commands: [42] }, 42])(
+    "returns defaults and warns on invalid commandApproval config %j",
+    async (commandApproval) => {
+      seedFs({
+        [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+          agents: { whitelist: ["worker"] },
+          commandApproval,
+        }),
+      });
+      const config = await loadConfig(tempDir);
+      expect(config).toEqual({
+        agents: { whitelist: [] },
+        readModeToggle: {},
+        commandApproval: { commands: DEFAULT_COMMANDS },
+        subagents: { trace: false },
+        lsp: { servers: {} },
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("failed validation"),
+      );
+    },
+  );
+
+  it("defaults the commandApproval section to the five git commands when absent", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        agents: { whitelist: ["worker"] },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.commandApproval).toEqual({ commands: DEFAULT_COMMANDS });
+    expect(Object.isFrozen(config.commandApproval)).toBe(true);
+    expect(Object.isFrozen(config.commandApproval.commands)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("honors a custom commandApproval commands list", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        commandApproval: {
+          commands: ["npm publish", "rm -rf /"],
+        },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.commandApproval).toEqual({
+      commands: ["npm publish", "rm -rf /"],
+    });
+    expect(Object.isFrozen(config.commandApproval)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it("returns defaults and warns on a malformed lsp section", async () => {
     seedFs({
       [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
@@ -330,6 +402,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
 
       subagents: { trace: false },
       lsp: { servers: {} },
@@ -432,6 +505,7 @@ describe("createConfigStore", () => {
     expect(store.getConfig()).toEqual({
       agents: { whitelist: ["code-reviewer"] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
@@ -456,12 +530,14 @@ describe("createConfigStore", () => {
     expect(storeA.getConfig()).toEqual({
       agents: { whitelist: ["a"] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });
     expect(storeB.getConfig()).toEqual({
       agents: { whitelist: ["b"] },
       readModeToggle: {},
+      commandApproval: { commands: DEFAULT_COMMANDS },
       subagents: { trace: false },
       lsp: { servers: {} },
     });

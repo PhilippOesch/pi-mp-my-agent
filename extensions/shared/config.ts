@@ -50,6 +50,23 @@ export function isKeyId(value: unknown): value is KeyId {
   );
 }
 
+export const DEFAULT_APPROVAL_COMMANDS = [
+  "git commit",
+  "git push",
+  "git merge",
+  "git cherry-pick",
+  "git rebase",
+] as const;
+
+export const CommandApprovalConfigSchema = Type.Object(
+  {
+    commands: Type.Array(Type.String(), {
+      default: [...DEFAULT_APPROVAL_COMMANDS],
+    }),
+  },
+  { default: {}, additionalProperties: false },
+);
+
 export const LspServerConfigEntrySchema = Type.Object(
   {
     command: Type.Optional(Type.Array(Type.String())),
@@ -86,6 +103,7 @@ export const PackageConfigSchema = Type.Object(
       },
       { default: {}, additionalProperties: false },
     ),
+    commandApproval: CommandApprovalConfigSchema,
   },
   { default: {}, additionalProperties: false },
 );
@@ -112,6 +130,7 @@ function defaultConfig(): Config {
     readModeToggle: {},
     subagents: { trace: false },
     lsp: { servers: {} },
+    commandApproval: { commands: [...DEFAULT_APPROVAL_COMMANDS] },
   });
 }
 

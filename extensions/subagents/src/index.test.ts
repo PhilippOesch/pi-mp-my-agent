@@ -26,6 +26,7 @@ function fullConfig(subagents: Config["subagents"]): Config {
   return {
     agents: { whitelist: [] },
     readModeToggle: {},
+    commandApproval: { commands: [] },
     subagents,
     lsp: { servers: {} },
   };

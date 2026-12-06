@@ -149,6 +149,10 @@ as `tracePath` in the run manifest and report; traces are pruned with the 7-day
 run retention. Use `pi --export <tracePath>` to render an HTML view, or
 `pi --session <tracePath>` to resume the subagent's context.
 
+`commandApproval.commands` (default: `["git commit", "git push",
+"git merge", "git cherry-pick", "git rebase"]`) lists the commands that
+require approval before they run.
+
 `mcp.json`, `auth.json`, `trust.json`, `models-store.json`, `memory/`, and
 `sessions/` are generated at runtime and are not tracked.
 

@@ -35,6 +35,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { READ_MODE_ENTRY_TYPE } from "../shared/constants.ts";
 import { loadConfig } from "../shared/config.ts";
+import { isConfirmedByGate } from "../shared/confirmation.ts";
 import { Key } from "@earendil-works/pi-tui";
 
 type Mode = "save" | "yolo";
@@ -148,6 +149,12 @@ export default async function readModeToggleExtension(
 
     // Gate individual calls to edit, write, and bash when in save mode.
     pi.on("tool_call", async (event: ToolCallEvent, ctx: ExtensionContext) => {
+        // A confirmation gate (e.g. command approval) may already have asked
+        // for this exact call. Do not ask again in save mode.
+        if (isConfirmedByGate(event.toolCallId)) {
+            return;
+        }
+
         if (mode !== "save" || !GATED_IN_SAVE_MODE.has(event.toolName)) {
             return;
         }

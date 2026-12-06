@@ -32,6 +32,7 @@
         "extensions": [
             "./extensions/block-command.ts",
             "./extensions/btw.ts",
+            "./extensions/command-approval/index.ts",
             "./extensions/exit-command.ts",
             "./extensions/favorite-models/index.ts",
             "./extensions/herdr-agent-state.ts",
