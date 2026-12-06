@@ -29,6 +29,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(Object.isFrozen(config)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -44,6 +45,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["code-reviewer", "worker"] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(Object.isFrozen(config)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -57,6 +59,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -69,6 +72,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("parse error"),
@@ -85,6 +89,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -105,6 +110,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -120,6 +126,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("file-system error"),
@@ -137,6 +144,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: { keybinding: "shift+ctrl+pageUp" },
+      lsp: { servers: {} },
     });
     expect(Object.isFrozen(config.readModeToggle)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
@@ -155,6 +163,7 @@ describe("loadConfig", () => {
       expect(config).toEqual({
         agents: { whitelist: ["worker"] },
         readModeToggle: {},
+        lsp: { servers: {} },
       });
       expect(Object.isFrozen(config.readModeToggle)).toBe(true);
       expect(warnSpy).toHaveBeenCalledWith(
@@ -173,6 +182,7 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: ["worker"] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("invalid readModeToggle.keybinding"),
@@ -189,6 +199,71 @@ describe("loadConfig", () => {
     expect(await loadConfig(tempDir)).toEqual({
       agents: { whitelist: [] },
       readModeToggle: {},
+      lsp: { servers: {} },
+    });
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("failed validation"),
+    );
+  });
+
+  it("defaults the lsp section to no servers when absent", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        agents: { whitelist: ["worker"] },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.lsp).toEqual({ servers: {} });
+    expect(Object.isFrozen(config.lsp)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("parses the lsp section when present", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        lsp: {
+          servers: {
+            roc: {
+              command: ["roc", "experimental-lsp"],
+              extensions: [".roc"],
+              manualInstallHint: "Install the roc toolchain.",
+              requestTimeoutMs: 30000,
+              initTimeoutMs: 90000,
+            },
+            typescript: { disabled: true },
+          },
+        },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.lsp).toEqual({
+      servers: {
+        roc: {
+          command: ["roc", "experimental-lsp"],
+          extensions: [".roc"],
+          manualInstallHint: "Install the roc toolchain.",
+          requestTimeoutMs: 30000,
+          initTimeoutMs: 90000,
+        },
+        typescript: { disabled: true },
+      },
+    });
+    expect(Object.isFrozen(config.lsp)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns defaults and warns on a malformed lsp section", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        agents: { whitelist: ["worker"] },
+        lsp: { servers: { roc: { command: "not-an-array" } } },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config).toEqual({
+      agents: { whitelist: [] },
+      readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("failed validation"),
@@ -288,6 +363,7 @@ describe("createConfigStore", () => {
     expect(store.getConfig()).toEqual({
       agents: { whitelist: ["code-reviewer"] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(store.get("agents")).toEqual({ whitelist: ["code-reviewer"] });
   });
@@ -310,10 +386,12 @@ describe("createConfigStore", () => {
     expect(storeA.getConfig()).toEqual({
       agents: { whitelist: ["a"] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
     expect(storeB.getConfig()).toEqual({
       agents: { whitelist: ["b"] },
       readModeToggle: {},
+      lsp: { servers: {} },
     });
   });
 

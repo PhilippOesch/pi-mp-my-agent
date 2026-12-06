@@ -37,6 +37,7 @@
             "./extensions/herdr-agent-state.ts",
             "./extensions/hidden-thinking-label.ts",
             "./extensions/instructions.ts",
+            "./extensions/lsp/index.ts",
             "./extensions/markdown-preview/index.ts",
             "./extensions/mcp-approval.ts",
             "./extensions/memory/src/index.ts",

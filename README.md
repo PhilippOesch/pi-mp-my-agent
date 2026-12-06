@@ -52,6 +52,53 @@ tier labels.
   `tierOverrides` map keyed by `provider/modelId`). Remove an override by
   editing the file.
 
+## LSP tools
+
+The `lsp` extension registers three read-only tools backed by language
+servers: `lsp_diagnostics` (errors/warnings for a file or directory),
+`lsp_find_references` (workspace-wide usages of the symbol at a position),
+and `lsp_symbols` (document outline and workspace symbol search). Use these
+instead of grep when you need real compiler knowledge.
+
+Two commands manage the servers:
+
+- `/lsp status` — for every known server: id, installed (PATH probe),
+  running, command, source (builtin or config).
+- `/lsp install <serverId>` — runs the entry's install recipe. Entries
+  without a recipe print a manual hint instead.
+
+Servers spawn lazily on the first tool call that matches a server's file
+extensions and stay alive for the whole session; nothing runs at Pi startup.
+
+The builtin catalog ships one entry: `typescript` (command
+`typescript-language-server --stdio`, matching `.ts`, `.tsx`, `.mts`,
+`.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`). Its install recipe is
+`npm install -g typescript typescript-language-server`.
+
+Add custom servers under `lsp.servers` in
+`~/.pi/agent/pi-mp-my-agent.config.json`:
+
+```json
+{
+    "lsp": {
+        "servers": {
+            "roc": {
+                "command": ["roc", "experimental-lsp"],
+                "extensions": [".roc"],
+                "manualInstallHint": "Install the roc toolchain; the roc binary ships the LSP."
+            }
+        }
+    }
+}
+```
+
+Config entries override builtins with the same id, unknown ids add new
+servers, and `disabled: true` removes an entry.
+
+If a server binary is missing, the tool result names the fix: run
+`/lsp install <id>` (e.g. `/lsp install typescript`), or follow the entry's
+manual hint. No auto-install ever happens.
+
 ## Personal config
 
 This repo is a package, not a runnable `~/.pi/agent` directory. In your
