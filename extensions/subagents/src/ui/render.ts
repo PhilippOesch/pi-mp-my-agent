@@ -3,13 +3,13 @@ import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
   EXIT_CODE,
-  COLLAPSED_ITEM_COUNT,
   type AgentScope,
   type SingleResult,
   type SubagentDetails,
   type SubagentToolParams,
 } from "../schema/types.ts";
 import { createUi } from "./ui.ts";
+import { renderCollapsible } from "./collapsible.ts";
 import { formatToolCall, formatUsageStats } from "../result/format.ts";
 import {
   getDisplayItems,
@@ -17,6 +17,9 @@ import {
   isFailedResult,
   type DisplayItem,
 } from "../result/result.ts";
+
+/** Cap for collapsed per-result display items; owned by the UI, not the schema. */
+const COLLAPSED_ITEM_COUNT = 5;
 
 export function renderCall(
   args: SubagentToolParams,
@@ -143,31 +146,32 @@ function renderCollapsedStep(
   const modelSuffix = result.model
     ? theme.fg("muted", ` (${result.model})`)
     : "";
-  const header = `\n\n${theme.fg("muted", label)}${theme.fg("accent", result.agent)}${modelSuffix} ${icon}`;
+  const header = `\n${theme.fg("muted", label)}${theme.fg("accent", result.agent)}${modelSuffix} ${icon}`;
   if (displayItems.length === 0) {
     return `${header}\n${theme.fg("muted", emptyLabel)}`;
   }
-  return `${header}\n${renderCollapsedDisplayItems(theme, displayItems, 5)}`;
+  return `${header}\n${renderCollapsible(
+    theme,
+    displayItemRows(theme, displayItems),
+    {
+      expanded: false,
+      maxCollapsedRows: COLLAPSED_ITEM_COUNT,
+      hint: "never",
+    },
+  )}`;
 }
 
-function renderCollapsedDisplayItems(
-  theme: Theme,
-  items: DisplayItem[],
-  limit?: number,
-): string {
-  const toShow = limit ? items.slice(-limit) : items;
-  const skipped = limit && items.length > limit ? items.length - limit : 0;
-  let text = "";
-  if (skipped > 0) text += theme.fg("muted", `... ${skipped} earlier items\n`);
-  for (const item of toShow) {
+function displayItemRows(theme: Theme, items: DisplayItem[]): string[] {
+  return items.map((item) => {
     if (item.type === "text") {
       const preview = item.text.split("\n").slice(0, 3).join("\n");
-      text += `${theme.fg("toolOutput", preview)}\n`;
-    } else {
-      text += `${theme.fg("muted", "→ ") + formatToolCall(item.name, item.args, theme.fg.bind(theme))}\n`;
+      return theme.fg("toolOutput", preview);
     }
-  }
-  return text.trimEnd();
+    return (
+      theme.fg("muted", "→ ") +
+      formatToolCall(item.name, item.args, theme.fg.bind(theme))
+    );
+  });
 }
 
 function renderResultItem(
@@ -279,17 +283,25 @@ function renderResultBody(
     let text = `${icon} ${theme.fg("toolTitle", theme.bold(r.agent))}${theme.fg("muted", ` (${r.agentSource})`)}`;
     if (isError && r.stopReason)
       text += ` ${theme.fg("error", `[${r.stopReason}]`)}`;
-    if (isError && r.errorMessage)
-      text += `\n${theme.fg("error", `Error: ${r.errorMessage}`)}`;
-    else if (displayItems.length === 0)
-      text += `\n${theme.fg("muted", "(no output)")}`;
-    else {
-      text += `\n${renderCollapsedDisplayItems(theme, displayItems, COLLAPSED_ITEM_COUNT)}`;
-      if (displayItems.length > COLLAPSED_ITEM_COUNT)
-        text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
-    }
     const usageStr = formatUsageStats(r.usage, r.model);
-    if (usageStr) text += `\n${theme.fg("dim", usageStr)}`;
+    if (isError && r.errorMessage) {
+      text += `\n${theme.fg("error", `Error: ${r.errorMessage}`)}`;
+      if (usageStr) text += `\n${theme.fg("dim", usageStr)}`;
+    } else if (displayItems.length === 0) {
+      text += `\n${theme.fg("muted", "(no output)")}`;
+      if (usageStr) text += `\n${theme.fg("dim", usageStr)}`;
+    } else {
+      text += `\n${renderCollapsible(
+        theme,
+        displayItemRows(theme, displayItems),
+        {
+          expanded: false,
+          maxCollapsedRows: COLLAPSED_ITEM_COUNT,
+          footer: usageStr ? [theme.fg("dim", usageStr)] : undefined,
+          hint: "skipped",
+        },
+      )}`;
+    }
     return new Text(text, 0, 0);
   }
 
@@ -321,24 +333,24 @@ function renderResultBody(
       );
     }
 
-    let text =
+    const header =
       icon +
       " " +
       theme.fg("toolTitle", theme.bold("chain ")) +
       theme.fg("accent", `${successCount}/${totalSteps} steps`);
-    for (const r of details.results) {
-      text += renderCollapsedStep(
-        theme,
-        ui,
-        r,
-        `─── Step ${r.step}: `,
-        "(no output)",
-      );
-    }
+    const rows = details.results.map((r) =>
+      renderCollapsedStep(theme, ui, r, `─── Step ${r.step}: `, "(no output)"),
+    );
     const usageStr = formatUsageStats(aggregateUsage(details.results));
-    if (usageStr) text += `\n\n${theme.fg("dim", `Total: ${usageStr}`)}`;
-    text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
-    return new Text(text, 0, 0);
+    const body = renderCollapsible(theme, rows, {
+      expanded: false,
+      maxCollapsedRows: rows.length,
+      footer: usageStr
+        ? [`\n${theme.fg("dim", `Total: ${usageStr}`)}`]
+        : undefined,
+      hint: "always",
+    });
+    return new Text(header + "\n" + body, 0, 0);
   }
 
   if (details.mode === "parallel") {
@@ -373,22 +385,28 @@ function renderResultBody(
       );
     }
 
-    let text = `${icon} ${theme.fg("toolTitle", theme.bold("parallel "))}${theme.fg("accent", status)}`;
-    for (const r of details.results) {
-      text += renderCollapsedStep(
+    const header = `${icon} ${theme.fg("toolTitle", theme.bold("parallel "))}${theme.fg("accent", status)}`;
+    const rows = details.results.map((r) =>
+      renderCollapsedStep(
         theme,
         ui,
         r,
         "─── ",
         r.exitCode === EXIT_CODE.RUNNING ? "(running...)" : "(no output)",
-      );
-    }
+      ),
+    );
+    let footer: string[] | undefined;
     if (!isRunning) {
       const usageStr = formatUsageStats(aggregateUsage(details.results));
-      if (usageStr) text += `\n\n${theme.fg("dim", `Total: ${usageStr}`)}`;
+      if (usageStr) footer = [`\n${theme.fg("dim", `Total: ${usageStr}`)}`];
     }
-    if (!expanded) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
-    return new Text(text, 0, 0);
+    const body = renderCollapsible(theme, rows, {
+      expanded,
+      maxCollapsedRows: rows.length,
+      footer,
+      hint: "always",
+    });
+    return new Text(header + "\n" + body, 0, 0);
   }
 
   const text = result.content[0];
