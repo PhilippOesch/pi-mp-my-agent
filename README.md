@@ -1,6 +1,6 @@
 # pi-mp-my-agent
 
-A self-contained Pi package with extensions, skills, themes, and agents. All skills referenced by agents ship in `skills/`, so no external skill collection is required.
+A self-contained Pi package with extensions, themes, and agents.
 
 ## Install
 
@@ -19,22 +19,8 @@ pi install ./path/to/pi-config
 ## Contents
 
 - `extensions/` — Pi extensions
-- `skills/` — Skills shipped with this package. Five are referenced by agents (`tdd`, `refactor`, `code-review`, `research`, `writing-for-agents`); the rest are workflow skills converted from the former prompt templates (`create-plan`, `git-commit`, `implement-plan`, `implement-and-review`). The `research` skill covers both chat synthesis and saved write-ups ("save mode").
 - `themes/` — Custom themes
 - `agents/` — Subagent definitions loaded by the `subagents` extension
-
-## Skills
-
-Use skills via `/skill:name` (arguments after the name are passed as the user request):
-
-```text
-/skill:create-plan add caching to the session store
-/skill:implement-plan my-feature
-/skill:implement-and-review add input validation to API endpoints
-/skill:git-commit
-```
-
-`scripts/check-agents.mjs` fails if an agent declares a `skills:` entry that has no matching `skills/<name>/SKILL.md` in this package, so the package stays self-contained.
 
 ## Favorite models
 
@@ -76,9 +62,6 @@ Create your own `settings.json`, `keybindings.json`, `blacklist.json`, and
     "agents": {
         "whitelist": ["code-reviewer", "worker"]
     },
-    "skills": {
-        "whitelist": ["tdd", "refactor"]
-    },
     "readModeToggle": {
         "keybinding": "alt+ctrl+x"
     }
@@ -88,13 +71,6 @@ Create your own `settings.json`, `keybindings.json`, `blacklist.json`, and
 If `agents.whitelist` is empty or omitted, all agents from this package are
 enabled. Agent names correspond to the file names in the `agents/` directory
 (without the `.md` extension).
-
-If `skills.whitelist` is empty or omitted, all skills from this package are
-enabled. Skill names correspond to the frontmatter `name` in each skill's
-`SKILL.md` file (e.g., `tdd`, `refactor`, `create-plan`). Non-whitelisted
-package skills are fully removed: they do not appear in the system prompt and
-`/skill:<name>` commands for them are blocked with a notification. User, project,
-and other-package skills are not affected. Run `/reload` after editing this file.
 
 `readModeToggle.keybinding` replaces the save/yolo mode toggle shortcut
 (default: `ctrl+shift+m`); `/mode` still works. Omit the setting to keep the
@@ -116,7 +92,7 @@ Load the package locally for one Pi session without installing it:
 pi -e ./path/to/pi-mp-my-agent
 ```
 
-Inside Pi, run `/reload` after making changes to extensions, skills, themes, or agents so the runtime picks them up.
+Inside Pi, run `/reload` after making changes to extensions, themes, or agents so the runtime picks them up.
 
 To install the package persistently (personal scope):
 

@@ -1,7 +1,7 @@
 {
     "name": "pi-mp-my-agent",
     "version": "0.1.0",
-    "description": "Personal Pi coding agent package with extensions, skills, themes, and agents.",
+    "description": "Personal Pi coding agent package with extensions, themes, and agents.",
     "type": "module",
     "keywords": [
         "pi-package"
@@ -23,7 +23,6 @@
     },
     "files": [
         "extensions",
-        "skills",
         "themes",
         "agents",
         "LICENSE",
@@ -42,14 +41,10 @@
             "./extensions/mcp-approval.ts",
             "./extensions/memory/src/index.ts",
             "./extensions/path-blacklist/index.ts",
-            "./extensions/skills-whitelist/index.ts",
             "./extensions/read-mode-toggle/index.ts",
             "./extensions/subagents/src/index.ts",
             "./extensions/todo/index.ts",
             "./extensions/working-indicator.ts"
-        ],
-        "skills": [
-            "./skills/*"
         ],
         "themes": [
             "./themes/*.json"
