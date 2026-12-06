@@ -6,7 +6,7 @@ Subagent tool for `pi`. Spawns a separate `pi --mode rpc` process per invocation
 
 Most changes fall into one branch. Start with the branch that matches your task, then read the named file(s).
 
-- **Agent discovery / agent file format** → `src/discovery/agents.ts`
+- **Agent registry / agent file format** → `src/discovery/agents.ts` (`createAgentRegistry`, `AgentIndex`)
 - **Spawning, streaming, model resolution** → `src/runner/agentRunner.ts`
 - **Single / parallel / chain semantics** → `src/strategy/agentStrategy.ts`
 - **Parameter schema or limits** → `src/schema/types.ts`
@@ -14,7 +14,11 @@ Most changes fall into one branch. Start with the branch that matches your task,
 
 ## Invariants to preserve
 
+- The registry reads the disk on every `resolve`; there is no cache by design, so new agent files work without a reload.
+- Name collisions resolve by precedence: project > user > package (`src/discovery/agents.ts`).
 - A single malformed agent file must never break discovery for the rest of the directory (`src/discovery/agents.ts` swallows per-file errors).
+- Dispatch, awareness, and the runner query the `AgentIndex`; no consumer re-merges or scans raw agent arrays.
+- Awareness lists only the default dispatch scope (user + package) plus one hint line about project-local agents (`agentScope: "both"`); it never duplicates its header lines.
 - `MAX_PARALLEL_TASKS = 8`, `MAX_CONCURRENCY = 4`.
 - Parallel output per task is capped at `PER_TASK_OUTPUT_CAP` (50 KB); full output lives in tool details.
 - Chain `{previous}` placeholder is capped at 4000 chars (`MAX_PREVIOUS_OUTPUT_CHARS`).
@@ -73,6 +77,7 @@ Use scout to list the files in this directory
 
 ## Entry points
 
-- `src/index.ts` registers the `subagent` tool, gates privileged/project-local agents, and dispatches to the strategy.
+- `src/index.ts` registers the `subagent` tool, gates privileged/project-local agents, and dispatches each call through `SubagentDispatch`, which resolves the agent registry per call.
+- `src/strategy/dispatch.ts` resolves the registry once per tool call (fresh disk read), runs the privileged/project gates via `filterBy`, and hands off to the strategy.
 - `src/runner/agentRunner.ts` writes the agent's system prompt to a temp file, spawns `pi --mode rpc`, sends the task as a `prompt` command, streams RPC records, and cleans up in a `finally` block. On `agent_settled` the worker's stdin is closed for an orderly shutdown. With trace on, `--no-session` is replaced by `--session-dir <runDir>/session`, and the resolved trace path (`*_<sessionId>.jsonl`) lands in `SingleResult`, `manifest.json`, and the report footer.
 - `src/strategy/agentStrategy.ts` implements `single`, `parallel`, and `chain`; parallel uses `mapLimit` from `../../../shared/utils.ts`.

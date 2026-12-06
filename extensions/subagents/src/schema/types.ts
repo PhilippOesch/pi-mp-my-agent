@@ -6,8 +6,9 @@ import type {
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type, type Static } from "typebox";
 import type {
-  AgentConfig,
+  AgentIndex,
   AgentScope as AgentScopeType,
+  AgentSource as RegistryAgentSource,
 } from "../discovery/agents.ts";
 
 export type AgentScope = AgentScopeType;
@@ -25,7 +26,11 @@ export const EXIT_CODE = {
 
 export type ExitCodeValue = (typeof EXIT_CODE)[keyof typeof EXIT_CODE];
 
-export type AgentSource = "user" | "project" | "package" | "unknown";
+/**
+ * Widened for results: "unknown" marks results for agents that never
+ * resolved through the registry.
+ */
+export type AgentSource = RegistryAgentSource | "unknown";
 
 export interface UsageStats {
   input: number;
@@ -198,25 +203,29 @@ export interface DispatchDefaults {
   thinkingLevel?: ThinkingLevel;
 }
 
-export interface SubagentConfig {
+/** Session-scoped slice: everything one Pi session contributes to dispatch. */
+export interface SubagentSession {
   cwd: string;
   agentDir: string;
-  agentScope: AgentScope;
   dispatchDefaults: DispatchDefaults;
-  agents: AgentConfig[];
-  projectAgentsDir: string | null;
   availableModels: Model<Api>[];
-  confirmProjectAgents: boolean;
+  projectTrusted: boolean;
+}
+
+/** Invocation-scoped slice: what one tool call contributes to dispatch. */
+export interface SubagentInvocation {
   mode: AgentMode;
   requestedAgentNames: string[];
-  projectTrusted: boolean;
+  confirmProjectAgents: boolean;
   totalSteps?: number;
   invocationId?: string;
   timeoutSeconds?: number;
 }
 
 export interface SubAgentToolContext {
-  config: SubagentConfig;
+  index: AgentIndex;
+  session: SubagentSession;
+  invocation: SubagentInvocation;
   details: {
     make: (results: SingleResult[]) => SubagentDetails;
   };

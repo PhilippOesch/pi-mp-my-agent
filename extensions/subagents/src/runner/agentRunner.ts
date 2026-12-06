@@ -137,21 +137,16 @@ export class AgentRunner {
     abortSignal?: AbortSignal,
     onUpdateCb?: OnUpdateCallback,
   ): Promise<SingleResult> {
-    const agent = subAgentContext.config.agents.find(
-      (a) => a.name === agentName,
-    );
+    const agent = subAgentContext.index.get(agentName);
 
     if (!agent) {
-      const available =
-        subAgentContext.config.agents.map((a) => `"${a.name}"`).join(", ") ||
-        "none";
       return {
         agent: agentName,
         agentSource: "unknown",
         task,
         exitCode: EXIT_CODE.FAILED,
         messages: [],
-        stderr: `Unknown agent: "${agentName}". Available agents: ${available}.`,
+        stderr: `Unknown agent: "${agentName}". Available agents: ${subAgentContext.index.availabilityText()}.`,
         usage: createEmptyUsage(),
         step,
       };
@@ -167,7 +162,7 @@ export class AgentRunner {
       journal = new RunJournal(
         this.options.runsDirectory ?? defaultRunsDirectory(),
         subAgentContext,
-        cwd ?? subAgentContext.config.cwd,
+        cwd ?? subAgentContext.session.cwd,
       );
       if (traceEnabled) {
         fs.mkdirSync(journal.sessionDir, { recursive: true, mode: 0o700 });
@@ -218,17 +213,17 @@ export class AgentRunner {
     );
     let timedOut = false;
     const deadline =
-      subAgentContext.config.timeoutSeconds == null
+      subAgentContext.invocation.timeoutSeconds == null
         ? undefined
         : setTimeout(() => {
             if (controller.signal.aborted) return;
             timedOut = true;
             controller.abort(
               new Error(
-                `Subagent exceeded ${subAgentContext.config.timeoutSeconds}s deadline`,
+                `Subagent exceeded ${subAgentContext.invocation.timeoutSeconds}s deadline`,
               ),
             );
-          }, subAgentContext.config.timeoutSeconds * 1000);
+          }, subAgentContext.invocation.timeoutSeconds * 1000);
     let lastUpdate = 0;
     const persist = (finished = false) => {
       try {
@@ -309,7 +304,7 @@ export class AgentRunner {
         {
           command: invocation.command,
           args: invocation.args,
-          cwd: cwd ?? subAgentContext.config.cwd,
+          cwd: cwd ?? subAgentContext.session.cwd,
           abortSignal: controller.signal,
         },
         (event) =>
@@ -335,7 +330,7 @@ export class AgentRunner {
         currentResult,
         controller,
         timedOut,
-        subAgentContext.config.timeoutSeconds,
+        subAgentContext.invocation.timeoutSeconds,
       );
       currentResult.endedAt = Date.now();
       // Resolve the trace file after the process exited so aborted runs are
@@ -467,17 +462,20 @@ export class AgentRunner {
     const agentHasModel = Boolean(agent.model) || Boolean(agent.models?.length);
     const inheritsDispatchConfig = !agentHasModel;
     const model =
-      resolveAgentModel(agent.models, subAgentContext.config.availableModels) ??
+      resolveAgentModel(
+        agent.models,
+        subAgentContext.session.availableModels,
+      ) ??
       agent.model ??
-      subAgentContext.config.dispatchDefaults.model;
+      subAgentContext.session.dispatchDefaults.model;
     if (model) args.push("--model", model);
     if (
       inheritsDispatchConfig &&
-      subAgentContext.config.dispatchDefaults.thinkingLevel
+      subAgentContext.session.dispatchDefaults.thinkingLevel
     ) {
       args.push(
         "--thinking",
-        subAgentContext.config.dispatchDefaults.thinkingLevel,
+        subAgentContext.session.dispatchDefaults.thinkingLevel,
       );
     }
     if (agent.tools && agent.tools.length > 0)
@@ -485,9 +483,9 @@ export class AgentRunner {
 
     if (agent.skills && agent.skills.length > 0) {
       const { paths, missing } = await resolveSkillPaths(agent.skills, {
-        cwd: subAgentContext.config.cwd,
-        agentDir: subAgentContext.config.agentDir,
-        projectTrusted: subAgentContext.config.projectTrusted,
+        cwd: subAgentContext.session.cwd,
+        agentDir: subAgentContext.session.agentDir,
+        projectTrusted: subAgentContext.session.projectTrusted,
       });
       if (missing.length > 0) {
         throw new Error(

@@ -9,7 +9,10 @@ import {
   type SingleResult,
   type SubAgentToolContext,
   type SubagentDetails,
+  type SubagentInvocation,
+  type SubagentSession,
 } from "../schema/types.ts";
+import type { AgentIndex } from "../discovery/agents.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ClassifiedParams } from "../schema/validation.ts";
 
@@ -75,19 +78,27 @@ const makeFailure = (
 });
 
 const stubContext = (): SubAgentToolContext => ({
-  config: {
+  index: {
+    scope: "user",
+    get: () => undefined,
+    list: () => [],
+    sourceOf: () => undefined,
+    projectDir: () => null,
+    availabilityText: () => "none",
+    filterBy: () => [],
+  } satisfies AgentIndex,
+  session: {
     cwd: "/tmp",
     agentDir: "/tmp/agent",
-    agentScope: "user",
     dispatchDefaults: {},
-    agents: [],
-    projectAgentsDir: null,
     availableModels: [],
-    confirmProjectAgents: false,
+    projectTrusted: true,
+  } satisfies SubagentSession,
+  invocation: {
     mode: "single",
     requestedAgentNames: [],
-    projectTrusted: true,
-  },
+    confirmProjectAgents: false,
+  } satisfies SubagentInvocation,
   details: {
     make: (results: SingleResult[]) =>
       ({

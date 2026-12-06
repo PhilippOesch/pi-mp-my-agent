@@ -9,10 +9,10 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import { ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
-  type AgentConfig,
+  type AgentIndex,
+  type AgentRegistry,
   type AgentScope,
-  discoverAgents,
-  discoverPackageAgents,
+  createAgentRegistry,
 } from "../discovery/agents.ts";
 import { isReadModeActive } from "../../../shared/utils.ts";
 import { strategies } from "./agentStrategy.ts";
@@ -20,16 +20,11 @@ import { truncate } from "../result/format.ts";
 import {
   type SingleResult,
   type SubAgentToolContext,
-  type SubagentConfig,
+  type SubagentInvocation,
+  type SubagentSession,
   type SubagentToolParams,
 } from "../schema/types.ts";
 import { classifyParams, type ValidationError } from "../schema/validation.ts";
-
-function formatAvailableAgents(config: SubagentConfig): string {
-  return (
-    config.agents.map((a) => `${a.name} (${a.source})`).join(", ") || "none"
-  );
-}
 
 export type ConfirmationAdapter = {
   available: boolean;
@@ -55,18 +50,23 @@ export class SubagentDispatch {
     private onUpdate: AgentToolUpdateCallback<unknown> | undefined,
     private confirmation: ConfirmationAdapter,
     private relayConfirm?: (title: string, message: string) => Promise<boolean>,
+    private registry: AgentRegistry = createAgentRegistry(),
   ) {}
 
   async execute(): Promise<DispatchOutcome> {
-    const config = this.processConfig();
-    const subAgentContext = this.buildSubAgentContext(config);
+    const { session, invocation, index } = this.processConfig();
+    const subAgentContext = this.buildSubAgentContext(
+      index,
+      session,
+      invocation,
+    );
 
     const classification = classifyParams(this.params);
     if (classification.kind === "invalid") {
       return {
         outcome: "invalid",
         context: subAgentContext,
-        text: this.formatInvalidError(subAgentContext, classification.error),
+        text: this.formatInvalidError(index, classification.error),
       };
     }
 
@@ -76,12 +76,12 @@ export class SubagentDispatch {
     const projectBlock = await this.checkProjectGate(subAgentContext);
     if (projectBlock) return projectBlock;
 
-    const strategy = strategies[config.mode];
+    const strategy = strategies[invocation.mode];
     if (!strategy) {
       return {
         outcome: "strategyError",
         context: subAgentContext,
-        text: `Invalid parameters. Available agents: ${formatAvailableAgents(config)}`,
+        text: `Invalid parameters. Available agents: ${index.availabilityText()}`,
       };
     }
 
@@ -95,24 +95,13 @@ export class SubagentDispatch {
     return { outcome: "success", result };
   }
 
-  private mergeAgents(
-    base: AgentConfig[],
-    override: AgentConfig[],
-  ): AgentConfig[] {
-    const map = new Map<string, AgentConfig>();
-    for (const agent of base) {
-      map.set(agent.name, agent);
-    }
-    for (const agent of override) {
-      map.set(agent.name, agent);
-    }
-    return Array.from(map.values());
-  }
-
-  private processConfig(): SubagentConfig {
+  private processConfig(): {
+    session: SubagentSession;
+    invocation: SubagentInvocation;
+    index: AgentIndex;
+  } {
     const agentScope: AgentScope = this.params.agentScope ?? "user";
-    const discovery = discoverAgents(this.ctx.cwd, agentScope);
-    const agents = this.mergeAgents(discoverPackageAgents(), discovery.agents);
+    const index = this.registry.resolve(this.ctx.cwd, agentScope);
     const dispatchDefaults = {
       model: this.ctx.model
         ? `${this.ctx.model.provider}/${this.ctx.model.id}`
@@ -120,22 +109,22 @@ export class SubagentDispatch {
       thinkingLevel: this.ctx.thinkingLevel,
     };
 
-    return {
+    const session: SubagentSession = {
       cwd: this.ctx.cwd,
       agentDir: getAgentDir(),
-      agentScope,
       dispatchDefaults,
-      agents,
-      projectAgentsDir: discovery.projectAgentsDir,
       availableModels: this.ctx.modelRegistry.getAvailable(),
-      confirmProjectAgents: this.params.confirmProjectAgents ?? true,
+      projectTrusted: this.ctx.isProjectTrusted(),
+    };
+    const invocation: SubagentInvocation = {
       mode: this.inferMode(this.params),
       requestedAgentNames: this.extractAgentNames(),
-      projectTrusted: this.ctx.isProjectTrusted(),
+      confirmProjectAgents: this.params.confirmProjectAgents ?? true,
       totalSteps: this.params.chain?.length || this.params.tasks?.length || 1,
       invocationId: randomUUID(),
       timeoutSeconds: this.params.timeoutSeconds,
     };
+    return { session, invocation, index };
   }
 
   private inferMode(params: SubagentToolParams) {
@@ -144,16 +133,22 @@ export class SubagentDispatch {
     return hasChain ? "chain" : hasTasks ? "parallel" : "single";
   }
 
-  private buildSubAgentContext(config: SubagentConfig): SubAgentToolContext {
+  private buildSubAgentContext(
+    index: AgentIndex,
+    session: SubagentSession,
+    invocation: SubagentInvocation,
+  ): SubAgentToolContext {
     return {
-      config,
+      index,
+      session,
+      invocation,
       details: {
         make: (results: SingleResult[]) => ({
-          mode: config.mode,
-          agentScope: config.agentScope,
-          projectAgentsDir: config.projectAgentsDir,
+          mode: invocation.mode,
+          agentScope: index.scope,
+          projectAgentsDir: index.projectDir(),
           results,
-          totalSteps: config.totalSteps,
+          totalSteps: invocation.totalSteps,
         }),
       },
       relayConfirm: this.relayConfirm,
@@ -172,23 +167,14 @@ export class SubagentDispatch {
   }
 
   private formatInvalidError(
-    subAgentContext: SubAgentToolContext,
+    index: AgentIndex,
     error: ValidationError,
   ): string {
     switch (error.type) {
       case "invalidModeCount": {
-        return `Invalid parameters. Provide exactly one mode.\nAvailable agents: ${formatAvailableAgents(subAgentContext.config)}`;
+        return `Invalid parameters. Provide exactly one mode.\nAvailable agents: ${index.availabilityText()}`;
       }
     }
-  }
-
-  private findRequestedAgents(
-    config: SubagentConfig,
-    matches: (agent: AgentConfig) => boolean,
-  ): AgentConfig[] {
-    return config.requestedAgentNames
-      .map((name) => config.agents.find((a) => a.name === name))
-      .filter((a): a is AgentConfig => a !== undefined && matches(a));
   }
 
   private async checkPrivilegedGate(
@@ -196,12 +182,18 @@ export class SubagentDispatch {
   ): Promise<DispatchOutcome | null> {
     if (!isReadModeActive(this.ctx)) return null;
 
-    const privilegedAgents = this.findRequestedAgents(
-      subAgentContext.config,
-      (a) => a.requiresConfirmation === true,
+    // Intersect through the requested names so the dialog lists agents in
+    // request order, not index order.
+    const privileged = new Set(
+      subAgentContext.index
+        .filterBy({ requiresConfirmation: true })
+        .map((a) => a.name),
     );
+    const names = subAgentContext.invocation.requestedAgentNames
+      .filter((name) => privileged.has(name))
+      .join(", ");
 
-    if (privilegedAgents.length === 0) return null;
+    if (!names) return null;
 
     if (!this.confirmation.available) {
       return {
@@ -212,7 +204,6 @@ export class SubagentDispatch {
       };
     }
 
-    const names = privilegedAgents.map((a) => a.name).join(", ");
     const preview =
       this.params.task ??
       this.params.tasks?.[0]?.task ??
@@ -238,20 +229,22 @@ export class SubagentDispatch {
   private async checkProjectGate(
     subAgentContext: SubAgentToolContext,
   ): Promise<DispatchOutcome | null> {
-    if (!["project", "both"].includes(subAgentContext.config.agentScope))
-      return null;
-    if (!subAgentContext.config.confirmProjectAgents) return null;
+    if (!["project", "both"].includes(subAgentContext.index.scope)) return null;
+    if (!subAgentContext.invocation.confirmProjectAgents) return null;
     if (!this.confirmation.available) return null;
 
-    const projectAgentsRequested = this.findRequestedAgents(
-      subAgentContext.config,
-      (a) => a.source === "project",
+    // Intersect through the requested names so the dialog lists agents in
+    // request order, not index order.
+    const project = new Set(
+      subAgentContext.index.filterBy({ source: "project" }).map((a) => a.name),
     );
+    const names = subAgentContext.invocation.requestedAgentNames
+      .filter((name) => project.has(name))
+      .join(", ");
 
-    if (projectAgentsRequested.length === 0) return null;
+    if (!names) return null;
 
-    const names = projectAgentsRequested.map((a) => a.name).join(", ");
-    const dir = subAgentContext.config.projectAgentsDir ?? "(unknown)";
+    const dir = subAgentContext.index.projectDir() ?? "(unknown)";
     const ok = await this.confirmation.confirm(
       "Run project-local agents?",
       `Agents: ${names}\nSource: ${dir}\n\nProject agents are repo-controlled. Only continue for trusted repositories.`,

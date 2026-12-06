@@ -2,19 +2,15 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { SubagentDispatch, type ConfirmationAdapter } from "./dispatch.ts";
-import * as agentsModule from "../discovery/agents.ts";
 import * as sharedUtils from "../../../shared/utils.ts";
 import * as agentStrategy from "./agentStrategy.ts";
 import { type SubagentToolParams } from "../schema/types.ts";
-import type { AgentConfig } from "../discovery/agents.ts";
-
-vi.mock("../discovery/agents.ts", async (importOriginal) => {
-  const original = await importOriginal<typeof agentsModule>();
-  return {
-    ...original,
-    discoverAgents: vi.fn(original.discoverAgents),
-  };
-});
+import type {
+  AgentConfig,
+  AgentIndex,
+  AgentRegistry,
+  AgentScope,
+} from "../discovery/agents.ts";
 
 vi.mock("../../../shared/utils.ts", async (importOriginal) => {
   const original = await importOriginal<typeof sharedUtils>();
@@ -41,6 +37,36 @@ const makeAgent = (overrides: Partial<AgentConfig> = {}): AgentConfig => ({
   ...overrides,
 });
 
+const makeIndex = (
+  agents: AgentConfig[],
+  projectAgentsDir: string | null = null,
+  scope: AgentScope = "user",
+): AgentIndex => ({
+  scope,
+  get: (name) => agents.find((a) => a.name === name),
+  list: () => agents,
+  sourceOf: (name) => agents.find((a) => a.name === name)?.source,
+  projectDir: () => projectAgentsDir,
+  availabilityText: () =>
+    agents.map((a) => `"${a.name}" (${a.source})`).join(", ") || "none",
+  filterBy: (criteria) =>
+    agents.filter(
+      (a) =>
+        (criteria.source === undefined || a.source === criteria.source) &&
+        (criteria.requiresConfirmation === undefined ||
+          a.requiresConfirmation === criteria.requiresConfirmation),
+    ),
+});
+
+const makeRegistry = (
+  agents: AgentConfig[],
+  projectAgentsDir: string | null = null,
+): AgentRegistry => ({
+  resolve: vi.fn((_cwd: string, scope: AgentScope) =>
+    makeIndex(agents, projectAgentsDir, scope),
+  ),
+});
+
 const makeCtx = (overrides: Partial<ExtensionContext> = {}): ExtensionContext =>
   ({
     cwd: "/tmp",
@@ -63,10 +89,6 @@ const successResult: AgentToolResult<unknown> = {
 const stubStrategy = vi.fn(async () => successResult);
 
 beforeEach(() => {
-  vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-    agents: [makeAgent()],
-    projectAgentsDir: null,
-  });
   vi.mocked(sharedUtils.isReadModeActive).mockReturnValue(false);
   Object.assign(agentStrategy.strategies, { single: stubStrategy });
   stubStrategy.mockResolvedValue(successResult);
@@ -79,7 +101,17 @@ const runDispatch = (
     available: true,
     confirm: vi.fn(async () => true),
   },
-) => new SubagentDispatch(ctx, params, undefined, undefined, confirm).execute();
+  registry: AgentRegistry = makeRegistry([makeAgent()]),
+) =>
+  new SubagentDispatch(
+    ctx,
+    params,
+    undefined,
+    undefined,
+    confirm,
+    undefined,
+    registry,
+  ).execute();
 
 describe("SubagentDispatch", () => {
   it("returns invalid outcome when no mode is provided", async () => {
@@ -87,7 +119,7 @@ describe("SubagentDispatch", () => {
     expect(outcome.outcome).toBe("invalid");
     if (outcome.outcome === "invalid") {
       expect(outcome.text).toContain("Invalid parameters");
-      expect(outcome.context.config.mode).toBe("single");
+      expect(outcome.context.invocation.mode).toBe("single");
     }
   });
 
@@ -109,17 +141,63 @@ describe("SubagentDispatch", () => {
     expect(stubStrategy).toHaveBeenCalledTimes(1);
   });
 
+  it("resolves the registry exactly once per execute call", async () => {
+    const registry = makeRegistry([makeAgent()]);
+
+    await runDispatch(
+      makeCtx(),
+      { agent: "worker", task: "do it" },
+      { available: true, confirm: vi.fn(async () => true) },
+      registry,
+    );
+
+    expect(registry.resolve).toHaveBeenCalledTimes(1);
+    expect(registry.resolve).toHaveBeenCalledWith("/tmp", "user");
+  });
+
+  it("resolves with the requested agent scope", async () => {
+    const registry = makeRegistry([makeAgent({ source: "project" })], "/p/a");
+
+    await runDispatch(
+      makeCtx(),
+      { agent: "worker", task: "do it", agentScope: "project" },
+      { available: false, confirm: vi.fn(async () => false) },
+      registry,
+    );
+
+    expect(registry.resolve).toHaveBeenCalledWith("/tmp", "project");
+  });
+
+  it("takes unknown-agent error text from the index availabilityText", async () => {
+    const registry: AgentRegistry = {
+      resolve: () => ({
+        ...makeIndex([makeAgent()]),
+        availabilityText: () => "AVAILABILITY-MARKER",
+      }),
+    };
+
+    Object.assign(agentStrategy.strategies, { single: undefined });
+    const outcome = await runDispatch(
+      makeCtx(),
+      { agent: "worker", task: "do it" },
+      { available: true, confirm: vi.fn(async () => true) },
+      registry,
+    );
+
+    expect(outcome.outcome).toBe("strategyError");
+    if (outcome.outcome === "strategyError") {
+      expect(outcome.text).toContain("AVAILABILITY-MARKER");
+    }
+  });
+
   it("blocks privileged agents in save mode without UI", async () => {
     vi.mocked(sharedUtils.isReadModeActive).mockReturnValue(true);
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ requiresConfirmation: true })],
-      projectAgentsDir: null,
-    });
 
     const outcome = await runDispatch(
       makeCtx({ hasUI: false }),
       { agent: "worker", task: "do it" },
       { available: false, confirm: vi.fn(async () => false) },
+      makeRegistry([makeAgent({ requiresConfirmation: true })]),
     );
 
     expect(outcome.outcome).toBe("blocked");
@@ -128,15 +206,12 @@ describe("SubagentDispatch", () => {
 
   it("blocks privileged agents in save mode when user denies", async () => {
     vi.mocked(sharedUtils.isReadModeActive).mockReturnValue(true);
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ requiresConfirmation: true })],
-      projectAgentsDir: null,
-    });
 
     const outcome = await runDispatch(
       makeCtx(),
       { agent: "worker", task: "do it" },
       { available: true, confirm: vi.fn(async () => false) },
+      makeRegistry([makeAgent({ requiresConfirmation: true })]),
     );
 
     expect(outcome.outcome).toBe("blocked");
@@ -145,59 +220,45 @@ describe("SubagentDispatch", () => {
 
   it("runs privileged agents in save mode when user approves", async () => {
     vi.mocked(sharedUtils.isReadModeActive).mockReturnValue(true);
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ requiresConfirmation: true })],
-      projectAgentsDir: null,
-    });
 
-    const outcome = await runDispatch(makeCtx(), {
-      agent: "worker",
-      task: "do it",
-    });
+    const outcome = await runDispatch(
+      makeCtx(),
+      { agent: "worker", task: "do it" },
+      { available: true, confirm: vi.fn(async () => true) },
+      makeRegistry([makeAgent({ requiresConfirmation: true })]),
+    );
 
     expect(outcome.outcome).toBe("success");
   });
 
   it("skips privileged gate when not in save mode", async () => {
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ requiresConfirmation: true })],
-      projectAgentsDir: null,
-    });
-
     const outcome = await runDispatch(
       makeCtx(),
       { agent: "worker", task: "do it" },
       { available: false, confirm: vi.fn(async () => false) },
+      makeRegistry([makeAgent({ requiresConfirmation: true })]),
     );
 
     expect(outcome.outcome).toBe("success");
   });
 
   it("skips project-local gate when no UI is available", async () => {
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ source: "project" })],
-      projectAgentsDir: "/project/.pi/agents",
-    });
-
     const outcome = await runDispatch(
       makeCtx({ hasUI: false }),
       { agent: "worker", task: "do it", agentScope: "project" },
       { available: false, confirm: vi.fn(async () => false) },
+      makeRegistry([makeAgent({ source: "project" })], "/project/.pi/agents"),
     );
 
     expect(outcome.outcome).toBe("success");
   });
 
   it("blocks project-local agents when user denies", async () => {
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ source: "project" })],
-      projectAgentsDir: "/project/.pi/agents",
-    });
-
     const outcome = await runDispatch(
       makeCtx(),
       { agent: "worker", task: "do it", agentScope: "project" },
       { available: true, confirm: vi.fn(async () => false) },
+      makeRegistry([makeAgent({ source: "project" })], "/project/.pi/agents"),
     );
 
     expect(outcome.outcome).toBe("blocked");
@@ -205,16 +266,12 @@ describe("SubagentDispatch", () => {
   });
 
   it("runs project-local agents when user approves", async () => {
-    vi.mocked(agentsModule.discoverAgents).mockReturnValue({
-      agents: [makeAgent({ source: "project" })],
-      projectAgentsDir: "/project/.pi/agents",
-    });
-
-    const outcome = await runDispatch(makeCtx(), {
-      agent: "worker",
-      task: "do it",
-      agentScope: "project",
-    });
+    const outcome = await runDispatch(
+      makeCtx(),
+      { agent: "worker", task: "do it", agentScope: "project" },
+      { available: true, confirm: vi.fn(async () => true) },
+      makeRegistry([makeAgent({ source: "project" })], "/project/.pi/agents"),
+    );
 
     expect(outcome.outcome).toBe("success");
   });

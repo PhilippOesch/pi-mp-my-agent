@@ -267,3 +267,91 @@ export function discoverAgents(
 
   return { agents: Array.from(agentMap.values()), projectAgentsDir };
 }
+
+/**
+ * Read-only snapshot of the agents visible under one (cwd, scope) pair.
+ *
+ * Consumers query the index instead of receiving raw agent arrays: lookup
+ * by name, listing, source attribution, project dir, availability text for
+ * error messages, and filtered subsets. Frozen at creation; `resolve` builds
+ * a fresh one on every call.
+ */
+export interface AgentIndex {
+  /** The scope this snapshot was resolved with. */
+  readonly scope: AgentScope;
+  get(name: string): AgentConfig | undefined;
+  list(): AgentConfig[];
+  sourceOf(name: string): AgentSource | undefined;
+  projectDir(): string | null;
+  /**
+   * The `"name" (source), ...` string used in "Available agents:" error
+   * messages. Falls back to `none` when no agent is in scope.
+   */
+  availabilityText(): string;
+  filterBy(criteria: {
+    source?: AgentSource;
+    requiresConfirmation?: boolean;
+  }): AgentConfig[];
+}
+
+/** The registry: the only entry point consumers need. */
+export interface AgentRegistry {
+  /**
+   * Read the disk on every call — no cache, so new agent files work without
+   * a reload.
+   */
+  resolve(cwd: string, scope: AgentScope): AgentIndex;
+}
+
+export function createAgentRegistry(): AgentRegistry {
+  return {
+    resolve(cwd: string, scope: AgentScope): AgentIndex {
+      const userDir = path.join(getAgentDir(), "agents");
+      const projectAgentsDir = findNearestProjectAgentsDir(cwd);
+
+      const packageAgents = discoverPackageAgents();
+      const userAgents =
+        scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
+      const projectAgents =
+        scope === "user" || !projectAgentsDir
+          ? []
+          : loadAgentsFromDir(projectAgentsDir, "project");
+
+      // Lowest precedence first, so higher sources overwrite on collisions.
+      const byName = new Map<string, AgentConfig>();
+      for (const agent of packageAgents) byName.set(agent.name, agent);
+      for (const agent of userAgents) byName.set(agent.name, agent);
+      for (const agent of projectAgents) byName.set(agent.name, agent);
+
+      // Deterministic listing order (project, user, package); losers of a
+      // name collision appear exactly once, as their winning version.
+      const winners = (agents: AgentConfig[]): AgentConfig[] =>
+        agents.filter((a) => byName.get(a.name) === a);
+      const ordered: readonly AgentConfig[] = Object.freeze([
+        ...winners(projectAgents),
+        ...winners(userAgents),
+        ...winners(packageAgents),
+      ]);
+
+      const index: AgentIndex = {
+        scope,
+        get: (name: string) => byName.get(name),
+        // Frozen at runtime; typed per the interface so consumers can pass it
+        // around as a plain array.
+        list: () => ordered as AgentConfig[],
+        sourceOf: (name: string) => byName.get(name)?.source,
+        projectDir: () => projectAgentsDir,
+        availabilityText: () =>
+          ordered.map((a) => `"${a.name}" (${a.source})`).join(", ") || "none",
+        filterBy: (criteria) =>
+          ordered.filter(
+            (a) =>
+              (criteria.source === undefined || a.source === criteria.source) &&
+              (criteria.requiresConfirmation === undefined ||
+                a.requiresConfirmation === criteria.requiresConfirmation),
+          ),
+      };
+      return Object.freeze(index);
+    },
+  };
+}

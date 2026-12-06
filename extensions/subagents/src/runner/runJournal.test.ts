@@ -6,7 +6,7 @@ import { RunJournal } from "./runJournal.ts";
 import type { SingleResult, SubAgentToolContext } from "../schema/types.ts";
 
 const context = {
-  config: { invocationId: "chain-123", totalSteps: 3 },
+  invocation: { invocationId: "chain-123", totalSteps: 3 },
 } as SubAgentToolContext;
 const result = () =>
   ({

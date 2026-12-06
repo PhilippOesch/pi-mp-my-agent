@@ -15,8 +15,10 @@ import {
   type SingleResult,
   type SubAgentToolContext,
   type SubagentDetails,
+  type SubagentInvocation,
+  type SubagentSession,
 } from "../schema/types.ts";
-import type { AgentConfig } from "../discovery/agents.ts";
+import type { AgentConfig, AgentIndex } from "../discovery/agents.ts";
 
 class FakeProcessAdapter {
   events: ProcessEvent[] = [];
@@ -65,27 +67,42 @@ const makeAgent = (overrides: Partial<AgentConfig> = {}): AgentConfig => ({
   ...overrides,
 });
 
-const makeCtx = (agents: AgentConfig[]): SubAgentToolContext => ({
-  config: {
-    cwd: "/tmp",
-    agentDir: "/tmp/agent",
-    agentScope: "user",
-    dispatchDefaults: {
-      model: "default/provider",
-      thinkingLevel: "medium",
-    },
-    agents,
-    projectAgentsDir: null,
-    availableModels: [
-      { provider: "preferred", id: "model-a" },
-      { provider: "fallback", id: "model-b" },
-      { provider: "default", id: "provider" },
-    ] as Model<Api>[],
-    confirmProjectAgents: false,
-    mode: "single",
-    requestedAgentNames: [],
-    projectTrusted: true,
+const makeIndex = (agents: AgentConfig[]): AgentIndex => ({
+  scope: "user",
+  get: (name) => agents.find((a) => a.name === name),
+  list: () => agents,
+  sourceOf: (name) => agents.find((a) => a.name === name)?.source,
+  projectDir: () => null,
+  availabilityText: () =>
+    agents.map((a) => `"${a.name}" (${a.source})`).join(", ") || "none",
+  filterBy: () => agents,
+});
+
+const makeSession = (): SubagentSession => ({
+  cwd: "/tmp",
+  agentDir: "/tmp/agent",
+  dispatchDefaults: {
+    model: "default/provider",
+    thinkingLevel: "medium",
   },
+  availableModels: [
+    { provider: "preferred", id: "model-a" },
+    { provider: "fallback", id: "model-b" },
+    { provider: "default", id: "provider" },
+  ] as Model<Api>[],
+  projectTrusted: true,
+});
+
+const makeInvocation = (): SubagentInvocation => ({
+  mode: "single",
+  requestedAgentNames: [],
+  confirmProjectAgents: false,
+});
+
+const makeCtx = (agents: AgentConfig[]): SubAgentToolContext => ({
+  index: makeIndex(agents),
+  session: makeSession(),
+  invocation: makeInvocation(),
   details: {
     make: (results: SingleResult[]) =>
       ({
@@ -402,7 +419,7 @@ describe("AgentRunner", () => {
     );
 
     const ctx = makeCtx([makeAgent({ skills: ["tdd"] })]);
-    ctx.config.agentDir = agentDir;
+    ctx.session.agentDir = agentDir;
     await runner.runAgent(ctx, "worker", "task");
 
     const request = adapter.run.mock.calls[0]![0];
@@ -949,7 +966,7 @@ describe("AgentRunner", () => {
       onEvent({ type: "exit", code: null, signal: "SIGTERM" });
     });
     const context = makeCtx([makeAgent()]);
-    context.config.timeoutSeconds = 0.03;
+    context.invocation.timeoutSeconds = 0.03;
     const result = await runner.runAgent(context, "worker", "task");
     expect(result.phase).toBe("failed");
     expect(result.errorMessage).toContain("deadline");

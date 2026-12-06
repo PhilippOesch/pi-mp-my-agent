@@ -45,13 +45,13 @@ export class RunJournal {
       JSON.stringify(
         {
           version: 1,
-          invocationId: this.context.config.invocationId,
+          invocationId: this.context.invocation.invocationId,
           agent: result.agent,
           task: result.task,
           model: result.model,
           cwd: this.cwd,
           step: result.step,
-          totalSteps: this.context.config.totalSteps,
+          totalSteps: this.context.invocation.totalSteps,
           pid: result.pid,
           phase: result.phase,
           startedAt: result.startedAt,

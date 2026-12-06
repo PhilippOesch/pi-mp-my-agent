@@ -28,7 +28,9 @@ const makeMessage = (
   }) as unknown as Message;
 
 const stubContext = (): SubAgentToolContext => ({
-  config: {} as SubAgentToolContext["config"],
+  index: {} as SubAgentToolContext["index"],
+  session: {} as SubAgentToolContext["session"],
+  invocation: {} as SubAgentToolContext["invocation"],
   details: {
     make: (results: SingleResult[]) =>
       ({
