@@ -54,6 +54,7 @@ export class SubagentDispatch {
     private signal: AbortSignal | undefined,
     private onUpdate: AgentToolUpdateCallback<unknown> | undefined,
     private confirmation: ConfirmationAdapter,
+    private relayConfirm?: (title: string, message: string) => Promise<boolean>,
   ) {}
 
   async execute(): Promise<DispatchOutcome> {
@@ -155,6 +156,7 @@ export class SubagentDispatch {
           totalSteps: config.totalSteps,
         }),
       },
+      relayConfirm: this.relayConfirm,
     };
   }
 

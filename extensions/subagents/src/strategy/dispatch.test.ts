@@ -219,6 +219,33 @@ describe("SubagentDispatch", () => {
     expect(outcome.outcome).toBe("success");
   });
 
+  it("sets relayConfirm on the built subagent context", async () => {
+    const relayConfirm = vi.fn(async () => true);
+
+    const outcome = await new SubagentDispatch(
+      makeCtx(),
+      {},
+      undefined,
+      undefined,
+      { available: true, confirm: vi.fn(async () => true) },
+      relayConfirm,
+    ).execute();
+
+    expect(outcome.outcome).toBe("invalid");
+    if (outcome.outcome === "invalid") {
+      expect(outcome.context.relayConfirm).toBe(relayConfirm);
+    }
+  });
+
+  it("leaves relayConfirm undefined when no relay is passed", async () => {
+    const outcome = await runDispatch(makeCtx(), {});
+
+    expect(outcome.outcome).toBe("invalid");
+    if (outcome.outcome === "invalid") {
+      expect(outcome.context.relayConfirm).toBeUndefined();
+    }
+  });
+
   it("returns strategyError when no strategy matches the mode", async () => {
     Object.assign(agentStrategy.strategies, { single: undefined });
 

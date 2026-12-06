@@ -149,6 +149,12 @@ as `tracePath` in the run manifest and report; traces are pruned with the 7-day
 run retention. Use `pi --export <tracePath>` to render an HTML view, or
 `pi --session <tracePath>` to resume the subagent's context.
 
+`subagents.approvalRelay` (default: `true`) relays `confirm` dialogs from
+subagents to the main session, titled `[<agent>] <title>`. Declined or
+unavailable (headless main session, relay disabled), gated commands block in
+the worker with a reason telling it to report back. Dialogs stay open until
+answered; there is no timeout.
+
 `commandApproval.commands` (default: `["git commit", "git push",
 "git merge", "git cherry-pick", "git rebase"]`) lists the commands that
 require approval before they run.

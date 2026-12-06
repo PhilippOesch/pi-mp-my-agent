@@ -38,7 +38,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -56,7 +56,7 @@ describe("loadConfig", () => {
       agents: { whitelist: ["code-reviewer", "worker"] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -72,7 +72,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("loadConfig", () => {
       }),
     });
     const config = await loadConfig(tempDir);
-    expect(config.subagents).toEqual({ trace: true });
+    expect(config.subagents).toEqual({ trace: true, approvalRelay: true });
     expect(Object.isFrozen(config.subagents)).toBe(true);
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -97,7 +97,7 @@ describe("loadConfig", () => {
       }),
     });
     const config = await loadConfig(tempDir);
-    expect(config.subagents).toEqual({ trace: false });
+    expect(config.subagents).toEqual({ trace: false, approvalRelay: true });
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
@@ -108,11 +108,39 @@ describe("loadConfig", () => {
       }),
     });
     const config = await loadConfig(tempDir);
-    expect(config.subagents).toEqual({ trace: false });
+    expect(config.subagents).toEqual({ trace: false, approvalRelay: true });
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it.each([{ trace: "yes" }, { trace: 1 }, { trace: true, unknown: true }])(
+  it("honors subagents.approvalRelay set to false in the config file", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        subagents: { approvalRelay: false },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.subagents).toEqual({ trace: false, approvalRelay: false });
+    expect(Object.isFrozen(config.subagents)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("defaults subagents.approvalRelay to true when the key is absent", async () => {
+    seedFs({
+      [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
+        subagents: { trace: true },
+      }),
+    });
+    const config = await loadConfig(tempDir);
+    expect(config.subagents).toEqual({ trace: true, approvalRelay: true });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { trace: "yes" },
+    { trace: 1 },
+    { trace: true, unknown: true },
+    { approvalRelay: "yes" },
+  ])(
     "returns defaults and warns on invalid subagents config %j",
     async (subagents) => {
       seedFs({
@@ -126,7 +154,7 @@ describe("loadConfig", () => {
         agents: { whitelist: [] },
         readModeToggle: {},
         commandApproval: { commands: DEFAULT_COMMANDS },
-        subagents: { trace: false },
+        subagents: { trace: false, approvalRelay: true },
         lsp: { servers: {} },
       });
       expect(warnSpy).toHaveBeenCalledWith(
@@ -144,7 +172,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -163,7 +191,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -186,7 +214,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -204,7 +232,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -224,7 +252,7 @@ describe("loadConfig", () => {
       agents: { whitelist: ["worker"] },
       readModeToggle: { keybinding: "shift+ctrl+pageUp" },
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(Object.isFrozen(config.readModeToggle)).toBe(true);
@@ -245,7 +273,7 @@ describe("loadConfig", () => {
         agents: { whitelist: ["worker"] },
         readModeToggle: {},
         commandApproval: { commands: DEFAULT_COMMANDS },
-        subagents: { trace: false },
+        subagents: { trace: false, approvalRelay: true },
         lsp: { servers: {} },
       });
       expect(Object.isFrozen(config.readModeToggle)).toBe(true);
@@ -266,7 +294,7 @@ describe("loadConfig", () => {
       agents: { whitelist: ["worker"] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -285,7 +313,7 @@ describe("loadConfig", () => {
       agents: { whitelist: [] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -353,7 +381,7 @@ describe("loadConfig", () => {
         agents: { whitelist: [] },
         readModeToggle: {},
         commandApproval: { commands: DEFAULT_COMMANDS },
-        subagents: { trace: false },
+        subagents: { trace: false, approvalRelay: true },
         lsp: { servers: {} },
       });
       expect(warnSpy).toHaveBeenCalledWith(
@@ -404,7 +432,7 @@ describe("loadConfig", () => {
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
 
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(warnSpy).toHaveBeenCalledWith(
@@ -506,7 +534,7 @@ describe("createConfigStore", () => {
       agents: { whitelist: ["code-reviewer"] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(store.get("agents")).toEqual({ whitelist: ["code-reviewer"] });
@@ -531,14 +559,14 @@ describe("createConfigStore", () => {
       agents: { whitelist: ["a"] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
     expect(storeB.getConfig()).toEqual({
       agents: { whitelist: ["b"] },
       readModeToggle: {},
       commandApproval: { commands: DEFAULT_COMMANDS },
-      subagents: { trace: false },
+      subagents: { trace: false, approvalRelay: true },
       lsp: { servers: {} },
     });
   });

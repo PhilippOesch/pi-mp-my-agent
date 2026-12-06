@@ -143,4 +143,41 @@ describe("read-mode-toggle save-mode gate", () => {
         expect(result).toBeUndefined();
         expect(confirm).not.toHaveBeenCalled();
     });
+
+    it("defaults to yolo in subagent worker processes even when a UI is present", async () => {
+        // RPC-mode workers have ctx.hasUI === true, unlike the old json
+        // workers. The PI_SUBAGENT marker must still keep them yolo so
+        // ordinary bash calls are not gated and relayed to the main session.
+        process.env.PI_SUBAGENT = "1";
+        try {
+            const on = vi.fn();
+            await readModeToggleExtension({
+                registerShortcut: vi.fn(),
+                registerCommand: vi.fn(),
+                on,
+            } as unknown as ExtensionAPI);
+            const sessionStart = on.mock.calls.find(
+                ([name]) => name === "session_start",
+            )![1] as (event: unknown, ctx: unknown) => Promise<unknown>;
+            const toolCall = on.mock.calls.find(
+                ([name]) => name === "tool_call",
+            )![1] as (event: unknown, ctx: unknown) => Promise<unknown>;
+
+            await sessionStart({}, { hasUI: true });
+
+            const confirm = vi.fn();
+            const result = await toolCall(
+                {
+                    toolName: "bash",
+                    toolCallId: "worker-bash",
+                    input: { command: "echo hi" },
+                } as unknown as ToolCallEvent,
+                { hasUI: true, ui: { confirm } },
+            );
+            expect(result).toBeUndefined();
+            expect(confirm).not.toHaveBeenCalled();
+        } finally {
+            delete process.env.PI_SUBAGENT;
+        }
+    });
 });

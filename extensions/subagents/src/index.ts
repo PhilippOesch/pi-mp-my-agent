@@ -48,11 +48,19 @@ export default function (pi: ExtensionAPI) {
       // without a reload. loadConfig() itself never rejects (it warns and
       // returns defaults), but a failure here must never break dispatch:
       // keep the previous flag and continue.
+      let relayConfirm:
+        ((title: string, message: string) => Promise<boolean>) | undefined;
       try {
         const config = await loadConfig();
         setTraceEnabled(config.subagents.trace);
+        // Relay worker confirm dialogs only with a UI and with
+        // subagents.approvalRelay enabled; otherwise the runner
+        // auto-declines (today's behavior).
+        if (ctx.hasUI && config.subagents.approvalRelay) {
+          relayConfirm = (title, message) => ctx.ui.confirm(title, message);
+        }
       } catch {
-        /* keep previous trace flag */
+        /* keep previous trace flag; relay stays off */
       }
 
       const dispatch = new SubagentDispatch(
@@ -66,6 +74,7 @@ export default function (pi: ExtensionAPI) {
               confirm: (title, message) => ctx.ui.confirm(title, message),
             }
           : { available: false, confirm: async () => false },
+        relayConfirm,
       );
 
       const outcome = await dispatch.execute();

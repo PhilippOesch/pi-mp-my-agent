@@ -1,6 +1,6 @@
 # Subagents Extension
 
-Subagent tool for `pi`. Spawns a separate `pi --mode json` process per invocation so delegated work runs in an isolated context window.
+Subagent tool for `pi`. Spawns a separate `pi --mode rpc` process per invocation so delegated work runs in an isolated context window.
 
 ## When you touch this code
 
@@ -22,6 +22,7 @@ Most changes fall into one branch. Start with the branch that matches your task,
 - Project-local agents (`.pi/agents/*.md`) require interactive confirmation when `agentScope` is `"project"` or `"both"`.
 - Model preference resolution order: first available entry in `models`, then `model`, then the dispatching session's model/thinking level.
 - Trace mode is opt-in via the package config (`subagents.trace`), never default-on; traces are written to `<runDir>/session` via `--session-dir`, never into Pi's default session dir.
+- The approval relay is default-on via the package config (`subagents.approvalRelay`): worker `confirm` dialogs surface in the main TUI as `[<agent>] <title>` and stay open until answered — never auto-resolved. Relay off or headless main session → confirm requests auto-decline, so gated commands block with the report-back reason. Non-confirm worker dialogs are auto-cancelled; fire-and-forget worker UI records are dropped.
 
 ## Agent file format
 
@@ -73,5 +74,5 @@ Use scout to list the files in this directory
 ## Entry points
 
 - `src/index.ts` registers the `subagent` tool, gates privileged/project-local agents, and dispatches to the strategy.
-- `src/runner/agentRunner.ts` writes the agent's system prompt to a temp file, spawns `pi`, streams JSON events, and cleans up in a `finally` block. With trace on, `--no-session` is replaced by `--session-dir <runDir>/session`, and the resolved trace path (`*_<sessionId>.jsonl`) lands in `SingleResult`, `manifest.json`, and the report footer.
+- `src/runner/agentRunner.ts` writes the agent's system prompt to a temp file, spawns `pi --mode rpc`, sends the task as a `prompt` command, streams RPC records, and cleans up in a `finally` block. On `agent_settled` the worker's stdin is closed for an orderly shutdown. With trace on, `--no-session` is replaced by `--session-dir <runDir>/session`, and the resolved trace path (`*_<sessionId>.jsonl`) lands in `SingleResult`, `manifest.json`, and the report footer.
 - `src/strategy/agentStrategy.ts` implements `single`, `parallel`, and `chain`; parallel uses `mapLimit` from `../../../shared/utils.ts`.

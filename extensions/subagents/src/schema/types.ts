@@ -218,6 +218,11 @@ export interface SubAgentToolContext {
   details: {
     make: (results: SingleResult[]) => SubagentDetails;
   };
+  /**
+   * Relay worker confirm dialogs into the main TUI. Absent = auto-decline.
+   * The runner prefixes the dialog title with the worker's agent name.
+   */
+  relayConfirm?: (title: string, message: string) => Promise<boolean>;
 }
 
 export type OnUpdateCallback = (

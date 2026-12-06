@@ -25,6 +25,7 @@ import {
   SpawnSubagentProcessAdapter,
   type ProcessEvent,
   type SubagentProcessAdapter,
+  type SubagentRecordWriter,
 } from "./process.ts";
 import {
   defaultRunsDirectory,
@@ -36,7 +37,23 @@ export {
   type ProcessEvent,
   type SubagentProcessRequest,
   type SubagentProcessAdapter,
+  type SubagentRecordWriter,
 } from "./process.ts";
+
+/** Per-run RPC worker state shared between the writer callback and line parsing. */
+type RpcRunState = {
+  writer?: SubagentRecordWriter;
+  /** Guard so orderly-shutdown stdin close happens at most once. */
+  stdinEnded: boolean;
+  nextCommandId: number;
+  /** Agent name used to prefix relayed dialog titles: `[<agent>] <title>`. */
+  agentName: string;
+  /**
+   * Relay from the dispatch context: forwards worker confirm dialogs to the
+   * main TUI. Absent = auto-decline (headless / approvalRelay disabled).
+   */
+  relayConfirm?: (title: string, message: string) => Promise<boolean>;
+};
 
 function getPiInvocation(args: string[]): { command: string; args: string[] } {
   const currentScript = process.argv[1];
@@ -249,6 +266,26 @@ export class AgentRunner {
     }, this.options.heartbeatMs ?? 1000);
     let tmpPromptDir: string | null = null;
     let tmpPromptPath: string | null = null;
+    // RPC worker state: the adapter delivers the writer at spawn, before any
+    // stdout record can arrive. Commands below flow over the worker's stdin.
+    const rpc: RpcRunState = {
+      stdinEnded: false,
+      nextCommandId: 0,
+      agentName,
+      relayConfirm: subAgentContext.relayConfirm,
+    };
+    const onWriter = (writer: SubagentRecordWriter): void => {
+      rpc.writer = writer;
+      writer.write({
+        id: `subagent-${++rpc.nextCommandId}`,
+        type: "get_state",
+      });
+      writer.write({
+        id: `subagent-${++rpc.nextCommandId}`,
+        type: "prompt",
+        message: `Task: ${task}`,
+      });
+    };
 
     try {
       persist();
@@ -263,7 +300,8 @@ export class AgentRunner {
         tmpPromptPath = tmp.filePath;
         args.push("--append-system-prompt", tmpPromptPath);
       }
-      args.push(`Task: ${task}`);
+      // The task text travels as an RPC prompt command (see onWriter), not
+      // as a positional CLI argument.
 
       const invocation = getPiInvocation(args);
 
@@ -275,7 +313,14 @@ export class AgentRunner {
           abortSignal: controller.signal,
         },
         (event) =>
-          this.handleProcessEvent(event, currentResult, persist, emitUpdate),
+          this.handleProcessEvent(
+            event,
+            currentResult,
+            rpc,
+            persist,
+            emitUpdate,
+          ),
+        onWriter,
       );
       return currentResult;
     } catch (error) {
@@ -333,6 +378,7 @@ export class AgentRunner {
   private handleProcessEvent(
     event: ProcessEvent,
     currentResult: SingleResult,
+    rpc: RpcRunState,
     persist: () => void,
     emitUpdate: (force?: boolean) => void,
   ): void {
@@ -352,7 +398,7 @@ export class AgentRunner {
       case "stdout": {
         const phase = currentResult.phase;
         try {
-          this.processLine(event.line, currentResult);
+          this.processLine(event.line, currentResult, rpc);
         } catch {
           currentResult.malformedLines =
             (currentResult.malformedLines ?? 0) + 1;
@@ -414,7 +460,7 @@ export class AgentRunner {
     agent: AgentConfig,
     sessionDir?: string,
   ): Promise<{ args: string[]; model?: string }> {
-    const args: string[] = ["--mode", "json", "-p"];
+    const args: string[] = ["--mode", "rpc"];
     if (sessionDir) args.push("--session-dir", sessionDir);
     else args.push("--no-session");
     args.push("--no-skills");
@@ -456,19 +502,34 @@ export class AgentRunner {
     return { args, model };
   }
 
-  private processLine(line: string, result: SingleResult): void {
+  private processLine(
+    line: string,
+    result: SingleResult,
+    rpc: RpcRunState,
+  ): void {
     if (!line.trim()) return;
     let event: JsonAgentSessionEvent;
     try {
       const parsed: unknown = JSON.parse(line);
       if (!parsed || typeof parsed !== "object" || !("type" in parsed))
         throw new Error("Not an event");
+      const record = parsed as { type: unknown };
       // The first stdout line is the session header, which is not part of the
       // JsonAgentSessionEvent union; narrow-parse it locally.
-      if ((parsed as { type: unknown }).type === "session") {
+      if (record.type === "session") {
         const id = (parsed as { id?: unknown }).id;
         if (typeof id === "string" && id && !result.sessionId)
           result.sessionId = id;
+        return;
+      }
+      // RPC responses are not part of the union either; narrow-parse too.
+      if (record.type === "response") {
+        this.processRpcResponse(parsed, result, rpc);
+        return;
+      }
+      // Extension UI requests (RPC dialogs) — handled separately below.
+      if (record.type === "extension_ui_request") {
+        this.processExtensionUiRequest(parsed, result, rpc);
         return;
       }
       event = parsed as JsonAgentSessionEvent;
@@ -552,9 +613,126 @@ export class AgentRunner {
       case "agent_settled":
         result.phase = "finishing";
         if (event.aborted) result.stopReason = "aborted";
+        // Closing stdin is pi's documented orderly RPC shutdown: the worker
+        // exits by itself and the exit event above supplies the code. If the
+        // worker never settles (crash), the adapter's abort/SIGTERM
+        // escalation remains the backstop — no extra timeout here.
+        if (!rpc.stdinEnded) {
+          rpc.stdinEnded = true;
+          rpc.writer?.end();
+        }
         break;
       // agent_end is not final: retries and compaction can still follow it.
     }
+  }
+
+  private processRpcResponse(
+    parsed: object,
+    result: SingleResult,
+    rpc: RpcRunState,
+  ): void {
+    const record = parsed as {
+      command?: unknown;
+      success?: unknown;
+      data?: { sessionId?: unknown };
+      error?: unknown;
+    };
+    if (record.command === "get_state" && record.success === true) {
+      // Fallback only: the session-header parse stays the primary source.
+      const id = record.data?.sessionId;
+      if (typeof id === "string" && id && !result.sessionId)
+        result.sessionId = id;
+      return;
+    }
+    if (record.command === "prompt" && record.success === false) {
+      result.stopReason = "error";
+      result.errorMessage =
+        typeof record.error === "string" && record.error
+          ? record.error
+          : "Subagent prompt command was rejected";
+      result.exitCode = EXIT_CODE.FAILED;
+      // No run was accepted, so agent_settled will never arrive; close stdin
+      // so the worker can exit and the exit event finishes this run.
+      if (!rpc.stdinEnded) {
+        rpc.stdinEnded = true;
+        rpc.writer?.end();
+      }
+    }
+  }
+
+  // Worker dialogs. Confirm requests are relayed into the main TUI when the
+  // dispatch context provided a relayConfirm callback; everything else (and
+  // confirm without a relay) keeps the old headless behavior: a declined
+  // confirm resolves the worker's gate to false, a cancelled dialog resolves
+  // it to undefined, so gated commands still fail with their report-back reason.
+  private processExtensionUiRequest(
+    parsed: object,
+    result: SingleResult,
+    rpc: RpcRunState,
+  ): void {
+    const record = parsed as {
+      id?: unknown;
+      method?: unknown;
+      title?: unknown;
+      message?: unknown;
+    };
+    const id = typeof record.id === "string" ? record.id : undefined;
+    if (!id) return;
+    switch (record.method) {
+      case "confirm":
+      case "select":
+      case "input":
+      case "editor":
+        break;
+      default:
+        // Fire-and-forget methods (notify, setStatus, setWidget, setTitle,
+        // set_editor_text) expect no response; ignore them.
+        return;
+    }
+    if (!rpc.writer) {
+      // The adapter delivers the writer at spawn, before stdout records can
+      // arrive, so this cannot happen with the real adapter. If it does, drop
+      // the request with a stderr note instead of queueing: the worker blocks
+      // on the dialog either way, and the abort/SIGTERM escalation applies.
+      result.stderr = (
+        result.stderr +
+        `Dropped extension_ui_request ${id} (${String(record.method)}) — no writer available yet.\n`
+      ).slice(-MAX_STDERR_CHARS);
+      return;
+    }
+    if (record.method === "confirm" && rpc.relayConfirm) {
+      // Line parsing is synchronous, but the relayed dialog is async. Fire an
+      // async IIFE and keep parsing: the worker blocks on the dialog response
+      // (it cannot settle first), so no other runner state must change
+      // meanwhile. If the run still ends before the verdict arrives, the
+      // stdinEnded guard drops the write silently — the worker is already
+      // gone. A rejected relay declines instead of leaving an unhandled
+      // rejection. No timeout anywhere (user decision): the dialog stays
+      // open until answered; per-call timeoutSeconds remains the only limit.
+      const relay = rpc.relayConfirm;
+      const title = typeof record.title === "string" ? record.title : "";
+      const message = typeof record.message === "string" ? record.message : "";
+      void (async () => {
+        let confirmed: boolean;
+        try {
+          confirmed = await relay(`[${rpc.agentName}] ${title}`, message);
+        } catch {
+          confirmed = false;
+        }
+        if (rpc.stdinEnded || !rpc.writer) return;
+        rpc.writer.write({
+          type: "extension_ui_response",
+          id,
+          confirmed,
+        });
+      })();
+      return;
+    }
+    rpc.writer.write(
+      record.method === "confirm"
+        ? { type: "extension_ui_response", id, confirmed: false }
+        : { type: "extension_ui_response", id, cancelled: true },
+    );
   }
 }
 

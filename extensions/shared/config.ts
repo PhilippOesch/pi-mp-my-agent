@@ -92,7 +92,10 @@ export const PackageConfigSchema = Type.Object(
       { default: {}, additionalProperties: false },
     ),
     subagents: Type.Object(
-      { trace: Type.Boolean({ default: false }) },
+      {
+        trace: Type.Boolean({ default: false }),
+        approvalRelay: Type.Boolean({ default: true }),
+      },
       { default: {}, additionalProperties: false },
     ),
     lsp: Type.Object(
@@ -128,7 +131,7 @@ function defaultConfig(): Config {
   return deepFreeze({
     agents: { whitelist: [] },
     readModeToggle: {},
-    subagents: { trace: false },
+    subagents: { trace: false, approvalRelay: true },
     lsp: { servers: {} },
     commandApproval: { commands: [...DEFAULT_APPROVAL_COMMANDS] },
   });

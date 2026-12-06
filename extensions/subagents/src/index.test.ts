@@ -5,6 +5,7 @@ import { setTraceEnabled, shutdownAgents } from "./runner/agentRunner.ts";
 import { loadConfig, type Config } from "../../shared/config.ts";
 
 const dispatchExecute = vi.hoisted(() => vi.fn());
+const dispatchConstructorArgs = vi.hoisted(() => [] as unknown[][]);
 
 vi.mock("./runner/agentRunner.ts", () => ({
   shutdownAgents: vi.fn(),
@@ -19,6 +20,9 @@ vi.mock("../../shared/config.ts", () => ({
 vi.mock("./strategy/dispatch.ts", () => ({
   SubagentDispatch: class {
     execute = dispatchExecute;
+    constructor(...args: unknown[]) {
+      dispatchConstructorArgs.push(args);
+    }
   },
 }));
 
@@ -47,15 +51,23 @@ async function registerTool() {
   };
 }
 
-async function callExecute(): Promise<unknown> {
+type ExecuteCtx = {
+  hasUI: boolean;
+  ui?: { confirm: (title: string, message: string) => Promise<boolean> };
+};
+
+async function callExecuteWith(ctx: ExecuteCtx): Promise<unknown> {
   const tool = await registerTool();
-  return tool.execute("call-1", {}, undefined, undefined, {
-    hasUI: false,
-  });
+  return tool.execute("call-1", {}, undefined, undefined, ctx);
+}
+
+async function callExecute(): Promise<unknown> {
+  return callExecuteWith({ hasUI: false });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dispatchConstructorArgs.length = 0;
 });
 
 describe("subagent registration", () => {
@@ -77,7 +89,9 @@ describe("subagent registration", () => {
 
 describe("subagent trace config wiring", () => {
   it("sets the runner trace flag from config before dispatching", async () => {
-    vi.mocked(loadConfig).mockResolvedValue(fullConfig({ trace: true }));
+    vi.mocked(loadConfig).mockResolvedValue(
+      fullConfig({ trace: true, approvalRelay: true }),
+    );
     dispatchExecute.mockResolvedValue({
       outcome: "success",
       result: { content: [] },
@@ -91,7 +105,9 @@ describe("subagent trace config wiring", () => {
   });
 
   it("sets the runner trace flag to false when config disables trace", async () => {
-    vi.mocked(loadConfig).mockResolvedValue(fullConfig({ trace: false }));
+    vi.mocked(loadConfig).mockResolvedValue(
+      fullConfig({ trace: false, approvalRelay: true }),
+    );
     dispatchExecute.mockResolvedValue({
       outcome: "success",
       result: { content: [] },
@@ -107,9 +123,71 @@ describe("subagent trace config wiring", () => {
       outcome: "success",
       result: { content: [] },
     });
-    const result = await callExecute();
+    const result = await callExecuteWith({
+      hasUI: true,
+      ui: { confirm: vi.fn(async () => true) },
+    });
     expect(setTraceEnabled).not.toHaveBeenCalled();
     expect(dispatchExecute).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ content: [] });
+    // Without a config read there is no relay: the runner auto-declines.
+    expect(dispatchConstructorArgs.at(-1)?.[5]).toBeUndefined();
+  });
+});
+
+describe("subagent approval relay wiring", () => {
+  it("passes a relay confirm callback when the UI is present and approvalRelay is on", async () => {
+    vi.mocked(loadConfig).mockResolvedValue(
+      fullConfig({ trace: false, approvalRelay: true }),
+    );
+    dispatchExecute.mockResolvedValue({
+      outcome: "success",
+      result: { content: [] },
+    });
+    const uiConfirm = vi.fn(async () => true);
+    await callExecuteWith({ hasUI: true, ui: { confirm: uiConfirm } });
+
+    const args = dispatchConstructorArgs.at(-1);
+    expect(args).toBeDefined();
+    const relayConfirm = args![5] as unknown as (
+      title: string,
+      message: string,
+    ) => Promise<boolean>;
+    expect(typeof relayConfirm).toBe("function");
+
+    // The relay is a pass-through: the runner prefixes the agent name.
+    await expect(relayConfirm("[worker] Allow?", "message")).resolves.toBe(
+      true,
+    );
+    expect(uiConfirm).toHaveBeenCalledWith("[worker] Allow?", "message");
+  });
+
+  it("passes no relay callback when approvalRelay is disabled", async () => {
+    vi.mocked(loadConfig).mockResolvedValue(
+      fullConfig({ trace: false, approvalRelay: false }),
+    );
+    dispatchExecute.mockResolvedValue({
+      outcome: "success",
+      result: { content: [] },
+    });
+    await callExecuteWith({
+      hasUI: true,
+      ui: { confirm: vi.fn(async () => true) },
+    });
+
+    expect(dispatchConstructorArgs.at(-1)?.[5]).toBeUndefined();
+  });
+
+  it("passes no relay callback when headless", async () => {
+    vi.mocked(loadConfig).mockResolvedValue(
+      fullConfig({ trace: false, approvalRelay: true }),
+    );
+    dispatchExecute.mockResolvedValue({
+      outcome: "success",
+      result: { content: [] },
+    });
+    await callExecuteWith({ hasUI: false });
+
+    expect(dispatchConstructorArgs.at(-1)?.[5]).toBeUndefined();
   });
 });

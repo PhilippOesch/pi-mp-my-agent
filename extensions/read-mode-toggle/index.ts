@@ -36,6 +36,7 @@ import type {
 import { READ_MODE_ENTRY_TYPE } from "../shared/constants.ts";
 import { loadConfig } from "../shared/config.ts";
 import { isConfirmedByGate } from "../shared/confirmation.ts";
+import { isSubagentProcess } from "../subagents/src/discovery/awareness.ts";
 import { Key } from "@earendil-works/pi-tui";
 
 type Mode = "save" | "yolo";
@@ -102,11 +103,14 @@ export default async function readModeToggleExtension(
     // resume, fork). We scan the current branch so tree navigation reflects the
     // mode at the active leaf.
     pi.on("session_start", async (_event, ctx) => {
-        // Save mode is a TUI/RPC feature. In headless JSON/print mode — most
-        // importantly when the subagents extension spawns a worker process with
-        // --mode json -p — there is no UI to request permission, so we default
-        // to yolo mode and do not gate tools.
-        if (!ctx.hasUI) {
+        // Save mode is a TUI/RPC feature for interactive sessions. Headless
+        // JSON/print mode has no UI to request permission, and subagent
+        // worker processes must stay yolo even in RPC mode (where
+        // ctx.hasUI is true): the old --mode json workers ran ungated, and
+        // the approval relay must not turn every worker bash call into a
+        // main-session dialog. Only deliberate gates (command approval)
+        // relay.
+        if (!ctx.hasUI || isSubagentProcess()) {
             mode = "yolo";
             return;
         }

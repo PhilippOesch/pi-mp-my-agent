@@ -8,6 +8,7 @@ import {
   setTraceEnabled,
   type ProcessEvent,
   type SubagentProcessRequest,
+  type SubagentRecordWriter,
 } from "./agentRunner.ts";
 import {
   EXIT_CODE,
@@ -20,10 +21,23 @@ import type { AgentConfig } from "../discovery/agents.ts";
 class FakeProcessAdapter {
   events: ProcessEvent[] = [];
   promptContent: string | undefined;
+  writtenRecords: Record<string, unknown>[] = [];
+  writerEnded = false;
+  writerEndCalls = 0;
+  readonly writer: SubagentRecordWriter = {
+    write: (record: object) => {
+      this.writtenRecords.push(record as Record<string, unknown>);
+    },
+    end: () => {
+      this.writerEnded = true;
+      this.writerEndCalls++;
+    },
+  };
   run = vi.fn(
     async (
       request: SubagentProcessRequest,
       onEvent: (event: ProcessEvent) => void,
+      onWriter?: (writer: SubagentRecordWriter) => void,
     ) => {
       const promptIndex = request.args.indexOf("--append-system-prompt");
       if (promptIndex >= 0) {
@@ -32,6 +46,9 @@ class FakeProcessAdapter {
           "utf-8",
         );
       }
+      // The real adapter delivers the writer at spawn, before any stdout
+      // record can arrive; mirror that ordering here.
+      onWriter?.(this.writer);
       for (const event of this.events) {
         onEvent(event);
       }
@@ -124,14 +141,10 @@ describe("AgentRunner", () => {
 
     const request = adapter.run.mock.calls[0]![0];
     expect(request.args).toEqual(
-      expect.arrayContaining([
-        "--mode",
-        "json",
-        "-p",
-        "--no-session",
-        "--no-skills",
-      ]),
+      expect.arrayContaining(["--mode", "rpc", "--no-session", "--no-skills"]),
     );
+    expect(request.args).not.toContain("-p");
+    expect(request.args).not.toContain("Task: do it");
     expect(adapter.promptContent).toContain("You are running as a Pi subagent");
     expect(adapter.promptContent).toContain("do not load the skill");
     expect(adapter.promptContent).not.toContain("caveman");
@@ -182,11 +195,23 @@ describe("AgentRunner", () => {
   it("captures the session id once and resolves trace path, manifest and report", async () => {
     setTraceEnabled(true);
     const sessionId = "11111111-2222-3333-4444-555555555555";
-    adapter.run.mockImplementation(async (request, onEvent) => {
+    adapter.run.mockImplementation(async (request, onEvent, onWriter) => {
       const sessionIndex = request.args.indexOf("--session-dir");
       const sessionDir = request.args[sessionIndex + 1] as string;
+      onWriter?.(adapter.writer);
       onEvent(sessionHeaderEvent(sessionId));
       onEvent(sessionHeaderEvent("99999999-9999-9999-9999-999999999999"));
+      // A get_state response must not overwrite the session-header id.
+      onEvent(
+        stdoutEvent(
+          JSON.stringify({
+            type: "response",
+            command: "get_state",
+            success: true,
+            data: { sessionId: "from-get-state" },
+          }),
+        ),
+      );
       onEvent(exitEvent(EXIT_CODE.SUCCESS));
       fs.writeFileSync(
         path.join(sessionDir, `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`),
@@ -388,13 +413,64 @@ describe("AgentRunner", () => {
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 
-  it("appends the task as a positional argument", async () => {
+  it("sends get_state and prompt commands over the writer after spawn", async () => {
     adapter.events = [exitEvent(EXIT_CODE.SUCCESS)];
 
     await runner.runAgent(makeCtx([makeAgent()]), "worker", "do it");
 
-    const request = adapter.run.mock.calls[0]![0];
-    expect(request.args[request.args.length - 1]).toBe("Task: do it");
+    const commands = adapter.writtenRecords.filter(
+      (record) => record.type !== "extension_ui_response",
+    );
+    expect(commands).toEqual([
+      { id: expect.any(String), type: "get_state" },
+      { id: expect.any(String), type: "prompt", message: "Task: do it" },
+    ]);
+    expect(commands[0]!.id).not.toBe(commands[1]!.id);
+  });
+
+  it("captures the session id from a get_state response when no session header arrives", async () => {
+    adapter.events = [
+      stdoutEvent(
+        JSON.stringify({
+          type: "response",
+          command: "get_state",
+          success: true,
+          data: { sessionId: "from-get-state" },
+        }),
+      ),
+      exitEvent(EXIT_CODE.SUCCESS),
+    ];
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(result.sessionId).toBe("from-get-state");
+  });
+
+  it("keeps the session header id when a get_state response also arrives", async () => {
+    adapter.events = [
+      sessionHeaderEvent("from-header"),
+      stdoutEvent(
+        JSON.stringify({
+          type: "response",
+          command: "get_state",
+          success: true,
+          data: { sessionId: "from-get-state" },
+        }),
+      ),
+      exitEvent(EXIT_CODE.SUCCESS),
+    ];
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(result.sessionId).toBe("from-header");
   });
 
   it("writes a temp prompt file and passes --append-system-prompt", async () => {
@@ -414,6 +490,264 @@ describe("AgentRunner", () => {
     expect(adapter.promptContent).toContain("You are running as a Pi subagent");
     expect(adapter.promptContent).toContain("Be helpful.");
     expect(fs.existsSync(promptPath)).toBe(false);
+  });
+
+  it("fails the run when the prompt command is rejected", async () => {
+    adapter.events = [
+      stdoutEvent(
+        JSON.stringify({
+          type: "response",
+          command: "prompt",
+          success: false,
+          error: "No prompt handler available",
+        }),
+      ),
+      exitEvent(0),
+    ];
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(result.exitCode).toBe(EXIT_CODE.FAILED);
+    expect(result.phase).toBe("failed");
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("No prompt handler available");
+    // No run was accepted, so agent_settled will never arrive; stdin must be
+    // closed so the worker can exit.
+    expect(adapter.writerEnded).toBe(true);
+  });
+
+  it("closes the worker stdin once on agent_settled and takes the exit code", async () => {
+    adapter.events = [
+      stdoutEvent(JSON.stringify({ type: "agent_settled", aborted: false })),
+      stdoutEvent(JSON.stringify({ type: "agent_settled", aborted: false })),
+      exitEvent(0),
+    ];
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(adapter.writerEndCalls).toBe(1);
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(result.phase).toBe("completed");
+  });
+
+  it("auto-declines confirm requests and cancels other dialog requests", async () => {
+    adapter.events = [
+      stdoutEvent(
+        JSON.stringify({
+          type: "extension_ui_request",
+          id: "c1",
+          method: "confirm",
+          title: "Allow git commit?",
+        }),
+      ),
+      stdoutEvent(
+        JSON.stringify({
+          type: "extension_ui_request",
+          id: "s1",
+          method: "select",
+          title: "Pick",
+          options: ["a", "b"],
+        }),
+      ),
+      stdoutEvent(
+        JSON.stringify({
+          type: "extension_ui_request",
+          id: "n1",
+          method: "notify",
+          message: "Command blocked by user",
+        }),
+      ),
+      stdoutEvent(
+        JSON.stringify({
+          type: "extension_ui_request",
+          id: "e1",
+          method: "editor",
+          title: "Edit",
+        }),
+      ),
+      stdoutEvent(
+        JSON.stringify({
+          type: "extension_ui_request",
+          id: "i1",
+          method: "input",
+          title: "Enter",
+        }),
+      ),
+      exitEvent(EXIT_CODE.SUCCESS),
+    ];
+
+    await runner.runAgent(makeCtx([makeAgent()]), "worker", "task");
+
+    const responses = adapter.writtenRecords.filter(
+      (record) => record.type === "extension_ui_response",
+    );
+    expect(responses).toEqual([
+      { type: "extension_ui_response", id: "c1", confirmed: false },
+      { type: "extension_ui_response", id: "s1", cancelled: true },
+      { type: "extension_ui_response", id: "e1", cancelled: true },
+      { type: "extension_ui_response", id: "i1", cancelled: true },
+    ]);
+  });
+
+  const makeRelayCtx = (): SubAgentToolContext & {
+    relayCalls: { title: string; message: string }[];
+    resolveRelay: (verdict: boolean) => void;
+  } => {
+    const ctx = makeCtx([makeAgent()]);
+    const relayCalls: { title: string; message: string }[] = [];
+    let resolveRelay!: (verdict: boolean) => void;
+    ctx.relayConfirm = (title: string, message: string) =>
+      new Promise<boolean>((resolve) => {
+        relayCalls.push({ title, message });
+        resolveRelay = resolve;
+      });
+    return Object.assign(ctx, {
+      relayCalls,
+      resolveRelay: (verdict: boolean) => resolveRelay(verdict),
+    });
+  };
+
+  const confirmRequestEvent = (
+    id: string,
+    title: string,
+    message: string,
+  ): ProcessEvent =>
+    stdoutEvent(
+      JSON.stringify({
+        type: "extension_ui_request",
+        id,
+        method: "confirm",
+        title,
+        message,
+      }),
+    );
+
+  it("relays confirm requests to the callback and writes an approved verdict", async () => {
+    const ctx = makeRelayCtx();
+    adapter.run.mockImplementation(async (_request, onEvent, onWriter) => {
+      onWriter?.(adapter.writer);
+      onEvent(
+        confirmRequestEvent(
+          "c1",
+          "Allow git commit?",
+          "worker wants to run git commit",
+        ),
+      );
+      expect(ctx.relayCalls).toEqual([
+        {
+          title: "[worker] Allow git commit?",
+          message: "worker wants to run git commit",
+        },
+      ]);
+      ctx.resolveRelay(true);
+      // Let the fired relay continuation run before the worker settles.
+      await new Promise((resolve) => setImmediate(resolve));
+      onEvent(
+        stdoutEvent(JSON.stringify({ type: "agent_settled", aborted: false })),
+      );
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+    });
+
+    const result = await runner.runAgent(ctx, "worker", "task");
+
+    expect(adapter.writtenRecords).toContainEqual({
+      type: "extension_ui_response",
+      id: "c1",
+      confirmed: true,
+    });
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(result.phase).toBe("completed");
+    expect(adapter.writerEndCalls).toBe(1);
+  });
+
+  it("relays confirm requests and writes a declined verdict", async () => {
+    const ctx = makeRelayCtx();
+    adapter.run.mockImplementation(async (_request, onEvent, onWriter) => {
+      onWriter?.(adapter.writer);
+      onEvent(
+        confirmRequestEvent(
+          "c2",
+          "Allow git commit?",
+          "worker wants to run git commit",
+        ),
+      );
+      ctx.resolveRelay(false);
+      await new Promise((resolve) => setImmediate(resolve));
+      onEvent(
+        stdoutEvent(JSON.stringify({ type: "agent_settled", aborted: false })),
+      );
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+    });
+
+    const result = await runner.runAgent(ctx, "worker", "task");
+
+    expect(adapter.writtenRecords).toContainEqual({
+      type: "extension_ui_response",
+      id: "c2",
+      confirmed: false,
+    });
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(result.phase).toBe("completed");
+  });
+
+  it("drops the relay verdict when the run ended before the callback resolved", async () => {
+    const ctx = makeRelayCtx();
+    adapter.run.mockImplementation(async (_request, onEvent, onWriter) => {
+      onWriter?.(adapter.writer);
+      onEvent(confirmRequestEvent("c3", "Allow?", "worker wants something"));
+      // The run settles and exits while the main-TUI dialog is still open.
+      onEvent(
+        stdoutEvent(JSON.stringify({ type: "agent_settled", aborted: false })),
+      );
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+    });
+
+    const result = await runner.runAgent(ctx, "worker", "task");
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(adapter.writerEndCalls).toBe(1);
+
+    // The dialog is answered only after the run already ended.
+    ctx.resolveRelay(true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const responses = adapter.writtenRecords.filter(
+      (record) => record.type === "extension_ui_response",
+    );
+    expect(responses).toEqual([]);
+  });
+
+  it("drops dialog requests that arrive before the writer exists", async () => {
+    adapter.run.mockImplementation(async (_request, onEvent) => {
+      onEvent(
+        stdoutEvent(
+          JSON.stringify({
+            type: "extension_ui_request",
+            id: "c1",
+            method: "confirm",
+            title: "Allow?",
+          }),
+        ),
+      );
+      onEvent(exitEvent(EXIT_CODE.SUCCESS));
+    });
+
+    const result = await runner.runAgent(
+      makeCtx([makeAgent()]),
+      "worker",
+      "task",
+    );
+
+    expect(result.exitCode).toBe(EXIT_CODE.SUCCESS);
+    expect(result.stderr).toContain("c1");
+    expect(adapter.writtenRecords).toEqual([]);
   });
 
   it("collects messages from stdout events", async () => {
