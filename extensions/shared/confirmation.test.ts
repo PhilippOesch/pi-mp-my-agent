@@ -138,3 +138,31 @@ describe("confirmation gate", () => {
     expect(isConfirmedByGate("call-7")).toBe(false);
   });
 });
+
+describe("cross-module-instance sharing", () => {
+  // pi loads every extension with moduleCache: false, so each importer
+  // evaluates this file separately. Approved calls must still be shared,
+  // or read-mode-toggle re-asks for calls a gate already approved.
+  it("shares approved calls between separate module instances", async () => {
+    // @ts-expect-error — query busts the module cache to get a second evaluation; TS cannot resolve it
+    const modA = await import("./confirmation.ts?instance=a");
+    // @ts-expect-error — same cache-bust trick for the consumer side
+    const modB = await import("./confirmation.ts?instance=b");
+    modA.resetConfirmedCalls();
+    modB.resetConfirmedCalls();
+
+    const handlers: Handler[] = [];
+    modA.registerConfirmationGate(
+      {
+        on: (_event: string, handler: Handler) => {
+          handlers.push(handler);
+        },
+      } as unknown as ExtensionAPI,
+      { tools: ["bash"], match: () => "$ git commit", title: "Allow command?" },
+    );
+    expect(handlers).toHaveLength(1);
+    await handlers[0](makeEvent("shared-1", "bash"), makeCtx(true));
+
+    expect(modB.isConfirmedByGate("shared-1")).toBe(true);
+  });
+});

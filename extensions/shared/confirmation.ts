@@ -5,8 +5,12 @@
  * tool calls via `ctx.ui.confirm()`. Extensions can check afterwards whether
  * a specific call was approved with `isConfirmedByGate()`.
  *
- * The record of approved calls lives on `globalThis` (under a Symbol key) so
- * it survives module reloads and is shared between gate instances.
+ * The record of approved calls lives on `globalThis` (under a Symbol.for
+ * registry key) so it survives module reloads and is shared between gate
+ * instances. Symbol.for is load-bearing: pi loads every extension with
+ * moduleCache: false, so each importer evaluates this file separately and a
+ * plain Symbol(desc) would mint a unique key per evaluation, splitting the
+ * record between the gate and its consumers (e.g. read-mode-toggle).
  */
 import type {
   ExtensionAPI,
@@ -28,7 +32,7 @@ export interface ConfirmationGateOptions {
   headlessReason?: string;
 }
 
-const CONFIRMED_CALLS_KEY = Symbol("pi-mp-my-agent confirmed gate calls");
+const CONFIRMED_CALLS_KEY = Symbol.for("pi-mp-my-agent confirmed gate calls");
 const DEFAULT_HEADLESS_REASON = "Cannot request permission without a UI";
 
 function confirmedCalls(): Set<string> {
