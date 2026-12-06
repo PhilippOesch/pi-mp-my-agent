@@ -95,7 +95,7 @@ function describeMode(mode: WorkingIndicatorMode): string {
 }
 
 export default function (pi: ExtensionAPI) {
-    let mode: WorkingIndicatorMode = "pulse";
+    let mode: WorkingIndicatorMode = "spinner";
 
     const applyIndicator = (ctx: ExtensionContext) => {
         ctx.ui.setWorkingIndicator(getIndicator(mode));
