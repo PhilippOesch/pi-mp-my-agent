@@ -50,6 +50,18 @@ export function isKeyId(value: unknown): value is KeyId {
   );
 }
 
+export const LspServerConfigEntrySchema = Type.Object(
+  {
+    command: Type.Optional(Type.Array(Type.String())),
+    extensions: Type.Optional(Type.Array(Type.String())),
+    disabled: Type.Optional(Type.Boolean()),
+    manualInstallHint: Type.Optional(Type.String()),
+    requestTimeoutMs: Type.Optional(Type.Integer({ exclusiveMinimum: 0 })),
+    initTimeoutMs: Type.Optional(Type.Integer({ exclusiveMinimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
 export const PackageConfigSchema = Type.Object(
   {
     agents: Type.Object(
@@ -64,6 +76,14 @@ export const PackageConfigSchema = Type.Object(
     ),
     subagents: Type.Object(
       { trace: Type.Boolean({ default: false }) },
+      { default: {}, additionalProperties: false },
+    ),
+    lsp: Type.Object(
+      {
+        servers: Type.Record(Type.String(), LspServerConfigEntrySchema, {
+          default: {},
+        }),
+      },
       { default: {}, additionalProperties: false },
     ),
   },
@@ -91,6 +111,7 @@ function defaultConfig(): Config {
     agents: { whitelist: [] },
     readModeToggle: {},
     subagents: { trace: false },
+    lsp: { servers: {} },
   });
 }
 
