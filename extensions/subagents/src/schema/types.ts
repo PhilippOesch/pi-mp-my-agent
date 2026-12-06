@@ -49,6 +49,19 @@ export function createEmptyUsage(): UsageStats {
   };
 }
 
+export type Phase =
+  | "queued"
+  | "starting"
+  | "thinking"
+  | "responding"
+  | "tool"
+  | "retrying"
+  | "compacting"
+  | "finishing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
 export interface SingleResult {
   agent: string;
   agentSource: AgentSource;
@@ -61,18 +74,7 @@ export interface SingleResult {
   stopReason?: string;
   errorMessage?: string;
   step?: number;
-  phase?:
-    | "queued"
-    | "starting"
-    | "thinking"
-    | "responding"
-    | "tool"
-    | "retrying"
-    | "compacting"
-    | "finishing"
-    | "completed"
-    | "failed"
-    | "cancelled";
+  phase?: Phase;
   startedAt?: number;
   lastActivityAt?: number;
   endedAt?: number;
