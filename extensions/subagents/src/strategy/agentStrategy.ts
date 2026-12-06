@@ -23,6 +23,7 @@ import {
   isFailedResult,
   truncateParallelOutput,
 } from "../result/result.ts";
+import { deriveOverview } from "../result/overview.ts";
 
 const MAX_PREVIOUS_OUTPUT_CHARS = 4000;
 
@@ -123,17 +124,12 @@ const runParallel: StrategyFn = async (
 
   const emitParallelUpdate = () => {
     if (onUpdate) {
-      const running = allResults.filter(
-        (r) => r.exitCode === EXIT_CODE.RUNNING && r.phase !== "queued",
-      ).length;
-      const queued = allResults.filter((r) => r.phase === "queued").length;
-      const done = allResults.filter(
-        (r) => r.exitCode !== EXIT_CODE.RUNNING,
-      ).length;
+      const { counts } = deriveOverview(allResults, { mode: "parallel" });
+      const done = counts.success + counts.failed;
       onUpdate(
         createTextResult(
           subAgentContext,
-          `Parallel: ${done}/${allResults.length} done, ${running} running, ${queued} queued...`,
+          `Parallel: ${done}/${allResults.length} done, ${counts.running} running, ${counts.queued} queued...`,
           [...allResults],
         ),
       );

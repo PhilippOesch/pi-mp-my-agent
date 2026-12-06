@@ -10,6 +10,7 @@ import {
 } from "../schema/types.ts";
 import { createUi } from "./ui.ts";
 import { renderCollapsible } from "./collapsible.ts";
+import { deriveOverview } from "../result/overview.ts";
 import { formatToolCall, formatUsageStats } from "../result/format.ts";
 import {
   getDisplayItems,
@@ -306,18 +307,13 @@ function renderResultBody(
   }
 
   if (details.mode === "chain") {
-    const successCount = details.results.filter(
-      (r) => r.exitCode === EXIT_CODE.SUCCESS && !isFailedResult(r),
-    ).length;
     const totalSteps = details.totalSteps ?? details.results.length;
-    const running = details.results.some(
-      (r) => r.exitCode === EXIT_CODE.RUNNING,
-    );
-    const icon = running
-      ? ui.icons.waiting()
-      : successCount === totalSteps
-        ? ui.icons.success()
-        : ui.icons.error();
+    const { iconKind, counts } = deriveOverview(details.results, {
+      mode: "chain",
+      totalSteps,
+    });
+    const successCount = counts.success;
+    const icon = ui.icons.byKind(iconKind);
 
     if (expanded) {
       return renderExpandedResults(
@@ -354,25 +350,14 @@ function renderResultBody(
   }
 
   if (details.mode === "parallel") {
-    const running = details.results.filter(
-      (r) => r.exitCode === EXIT_CODE.RUNNING && r.phase !== "queued",
-    ).length;
-    const queued = details.results.filter((r) => r.phase === "queued").length;
-    const successCount = details.results.filter(
-      (r) => r.exitCode !== EXIT_CODE.RUNNING && !isFailedResult(r),
-    ).length;
-    const failCount = details.results.filter(
-      (r) => r.exitCode !== EXIT_CODE.RUNNING && isFailedResult(r),
-    ).length;
-    const isRunning = running > 0 || queued > 0;
-    const icon = isRunning
-      ? ui.icons.waiting()
-      : failCount > 0
-        ? ui.icons.partialFail()
-        : ui.icons.success();
+    const { iconKind, counts } = deriveOverview(details.results, {
+      mode: "parallel",
+    });
+    const isRunning = iconKind === "waiting";
+    const icon = ui.icons.byKind(iconKind);
     const status = isRunning
-      ? `${successCount + failCount}/${details.results.length} done, ${running} running, ${queued} queued`
-      : `${successCount}/${details.results.length} tasks`;
+      ? `${counts.success + counts.failed}/${details.results.length} done, ${counts.running} running, ${counts.queued} queued`
+      : `${counts.success}/${details.results.length} tasks`;
 
     if (expanded && !isRunning) {
       return renderExpandedResults(
