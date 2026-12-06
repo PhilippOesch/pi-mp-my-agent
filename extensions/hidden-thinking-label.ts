@@ -1,21 +1,14 @@
 /**
  * Hidden Thinking Label Extension
  *
- * Demonstrates `ctx.ui.setHiddenThinkingLabel()` for customizing the label shown
- * when thinking blocks are hidden.
- *
- * Usage:
- *   pi --extension examples/extensions/hidden-thinking-label.ts
- *
- * Test:
- *   1. Load this extension
- *   2. Hide thinking blocks with Ctrl+T
- *   3. Ask for something that produces reasoning output
- *   4. The collapsed thinking block label will show the custom text
+ * Shows a random gerund label on hidden thinking blocks, re-rolled every
+ * turn. The default pool is Claude Code's spinner verbs (187 words,
+ * extracted from the CLI binary, published without an explicit license —
+ * fine for personal use, do not re-publish the list).
  *
  * Commands:
- *   /thinking-label <text>   Set a custom hidden thinking label
- *   /thinking-label          Reset to the default label
+ *   /thinking-label <text>   Pin a fixed label (stops re-rolling)
+ *   /thinking-label          Return to random mode
  */
 
 import type {
@@ -23,37 +16,233 @@ import type {
     ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-const DEFAULT_LABEL = "Pondering...";
+const SPINNER_VERBS = [
+    "Accomplishing",
+    "Actioning",
+    "Actualizing",
+    "Architecting",
+    "Baking",
+    "Beaming",
+    "Beboppin'",
+    "Befuddling",
+    "Billowing",
+    "Blanching",
+    "Bloviating",
+    "Boogieing",
+    "Boondoggling",
+    "Booping",
+    "Bootstrapping",
+    "Brewing",
+    "Bunning",
+    "Burrowing",
+    "Calculating",
+    "Canoodling",
+    "Caramelizing",
+    "Cascading",
+    "Catapulting",
+    "Cerebrating",
+    "Channeling",
+    "Channelling",
+    "Choreographing",
+    "Churning",
+    "Clauding",
+    "Coalescing",
+    "Cogitating",
+    "Combobulating",
+    "Composing",
+    "Computing",
+    "Concocting",
+    "Considering",
+    "Contemplating",
+    "Cooking",
+    "Crafting",
+    "Creating",
+    "Crunching",
+    "Crystallizing",
+    "Cultivating",
+    "Deciphering",
+    "Deliberating",
+    "Determining",
+    "Dilly-dallying",
+    "Discombobulating",
+    "Doing",
+    "Doodling",
+    "Drizzling",
+    "Ebbing",
+    "Effecting",
+    "Elucidating",
+    "Embellishing",
+    "Enchanting",
+    "Envisioning",
+    "Evaporating",
+    "Fermenting",
+    "Fiddle-faddling",
+    "Finagling",
+    "Flambéing",
+    "Flibbertigibbeting",
+    "Flowing",
+    "Flummoxing",
+    "Fluttering",
+    "Forging",
+    "Forming",
+    "Frolicking",
+    "Frosting",
+    "Gallivanting",
+    "Galloping",
+    "Garnishing",
+    "Generating",
+    "Gesticulating",
+    "Germinating",
+    "Gitifying",
+    "Grooving",
+    "Gusting",
+    "Harmonizing",
+    "Hashing",
+    "Hatching",
+    "Herding",
+    "Honking",
+    "Hullaballooing",
+    "Hyperspacing",
+    "Ideating",
+    "Imagining",
+    "Improvising",
+    "Incubating",
+    "Inferring",
+    "Infusing",
+    "Ionizing",
+    "Jitterbugging",
+    "Julienning",
+    "Kneading",
+    "Leavening",
+    "Levitating",
+    "Lollygagging",
+    "Manifesting",
+    "Marinating",
+    "Meandering",
+    "Metamorphosing",
+    "Misting",
+    "Moonwalking",
+    "Moseying",
+    "Mulling",
+    "Mustering",
+    "Musing",
+    "Nebulizing",
+    "Nesting",
+    "Newspapering",
+    "Noodling",
+    "Nucleating",
+    "Orbiting",
+    "Orchestrating",
+    "Osmosing",
+    "Perambulating",
+    "Percolating",
+    "Perusing",
+    "Philosophising",
+    "Photosynthesizing",
+    "Pollinating",
+    "Pondering",
+    "Pontificating",
+    "Pouncing",
+    "Precipitating",
+    "Prestidigitating",
+    "Processing",
+    "Proofing",
+    "Propagating",
+    "Puttering",
+    "Puzzling",
+    "Quantumizing",
+    "Razzle-dazzling",
+    "Razzmatazzing",
+    "Recombobulating",
+    "Reticulating",
+    "Roosting",
+    "Ruminating",
+    "Sautéing",
+    "Scampering",
+    "Schlepping",
+    "Scurrying",
+    "Seasoning",
+    "Shenaniganing",
+    "Shimmying",
+    "Simmering",
+    "Skedaddling",
+    "Sketching",
+    "Slithering",
+    "Smooshing",
+    "Sock-hopping",
+    "Spelunking",
+    "Spinning",
+    "Sprouting",
+    "Stewing",
+    "Sublimating",
+    "Swirling",
+    "Swooping",
+    "Symbioting",
+    "Synthesizing",
+    "Tempering",
+    "Thinking",
+    "Thundering",
+    "Tinkering",
+    "Tomfoolering",
+    "Topsy-turvying",
+    "Transfiguring",
+    "Transmuting",
+    "Twisting",
+    "Undulating",
+    "Unfurling",
+    "Unravelling",
+    "Vibing",
+    "Waddling",
+    "Wandering",
+    "Warping",
+    "Whatchamacalliting",
+    "Whirlpooling",
+    "Whirring",
+    "Whisking",
+    "Wibbling",
+    "Working",
+    "Wrangling",
+    "Zesting",
+    "Zigzagging",
+];
 
 export default function (pi: ExtensionAPI) {
-    let label = DEFAULT_LABEL;
+    // Undefined means random mode: roll a fresh verb each turn.
+    let pinnedLabel: string | undefined;
+
+    const rollLabel = () =>
+        SPINNER_VERBS[Math.floor(Math.random() * SPINNER_VERBS.length)];
 
     const applyLabel = (ctx: ExtensionContext) => {
-        ctx.ui.setHiddenThinkingLabel(label);
+        ctx.ui.setHiddenThinkingLabel(pinnedLabel ?? rollLabel());
     };
 
     pi.on("session_start", async (_event, ctx) => {
         applyLabel(ctx);
     });
 
+    pi.on("before_agent_start", async (_event, ctx) => {
+        if (pinnedLabel === undefined) {
+            applyLabel(ctx);
+        }
+    });
+
     pi.registerCommand("thinking-label", {
         description:
-            "Set the hidden thinking label. Use without args to reset.",
+            "Set a fixed hidden thinking label. Use without args to return to random mode.",
         handler: async (args, ctx) => {
             const nextLabel = args.trim();
 
             if (!nextLabel) {
-                label = DEFAULT_LABEL;
-                ctx.ui.setHiddenThinkingLabel();
-                ctx.ui.notify(
-                    `Hidden thinking label reset to: ${DEFAULT_LABEL}`,
-                );
+                pinnedLabel = undefined;
+                applyLabel(ctx);
+                ctx.ui.notify("Hidden thinking label: random per turn");
                 return;
             }
 
-            label = nextLabel;
-            ctx.ui.setHiddenThinkingLabel(label);
-            ctx.ui.notify(`Hidden thinking label set to: ${label}`);
+            pinnedLabel = nextLabel;
+            ctx.ui.setHiddenThinkingLabel(pinnedLabel);
+            ctx.ui.notify(`Hidden thinking label pinned to: ${pinnedLabel}`);
         },
     });
 }
