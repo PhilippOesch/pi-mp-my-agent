@@ -227,18 +227,24 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
     [218, 186, 255],
 ];
 
+/** The comet: a fading bar, bright head on the right. */
+const COMET = "\u2591\u2591\u2592\u2593\u2588";
+
 /**
  * Frames for a comet bar sweeping left-right-left across `width` cells,
  * cycling through the rainbow as it travels.
  */
 function sweepFrames(width: number): string[] {
-    const positions = Array.from({ length: width - 2 }, (_, i) => i);
+    const positions = Array.from(
+        { length: width - COMET.length + 1 },
+        (_, i) => i,
+    );
     const forward = positions.map((p, i) => {
         const [r, g, b] = RAINBOW[i % RAINBOW.length]!;
         return (
             " ".repeat(p) +
-            `\x1b[38;2;${r};${g};${b}m\u2591\u2593\u2588${RESET}` +
-            " ".repeat(width - 3 - p)
+            `\x1b[38;2;${r};${g};${b}m${COMET}${RESET}` +
+            " ".repeat(width - COMET.length - p)
         );
     });
     const backward = [...forward].reverse().slice(1, -1);
