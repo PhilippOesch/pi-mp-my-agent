@@ -106,10 +106,8 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.setWorkingMessage(defaultText);
     };
 
-    pi.on("session_start", async (_event, ctx) => {
-        applyIndicator(ctx);
-    });
-
+    // No session_start auto-apply: editor-surface owns the working
+    // indicator at startup; this command switches it on demand.
     pi.registerCommand("working-indicator", {
         description:
             "Set the streaming working indicator: dot, pulse, none, spinner, or reset.",
