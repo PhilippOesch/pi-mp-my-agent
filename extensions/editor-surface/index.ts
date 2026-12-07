@@ -264,7 +264,7 @@ export default function (pi: ExtensionAPI) {
     pi.on("session_start", async (_event, ctx: ExtensionContext) => {
         // TUI-only: theme and editor replacement do not exist in other modes.
         if (ctx.mode !== "tui") return;
-        ctx.ui.setWorkingIndicator({ frames: sweepFrames(14), intervalMs: 80 });
+        ctx.ui.setWorkingIndicator({ frames: sweepFrames(14), intervalMs: 55 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
         const initialLabel = modelLabel(ctx.model);
         ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
