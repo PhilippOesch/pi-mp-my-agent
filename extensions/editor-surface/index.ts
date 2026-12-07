@@ -27,6 +27,7 @@ import {
     type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { applyBackground } from "./background.ts";
+import { makeSurfaceFooter } from "./footer.ts";
 import { surfaceBgSgr } from "./color.ts";
 
 /** Options for SurfaceEditor: the injected background SGR plus pi's editor options. */
@@ -275,6 +276,10 @@ export default function (pi: ExtensionAPI) {
             activeEditor = editor;
             return editor;
         });
+        // Footer without the model: the surface shows it below the box.
+        ctx.ui.setFooter((tui, theme, footerData) =>
+            makeSurfaceFooter(ctx, tui, theme, footerData),
+        );
     });
     pi.on("model_select", (_event, ctx: ExtensionContext) => {
         if (ctx.mode !== "tui") return;
