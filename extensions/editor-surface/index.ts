@@ -27,11 +27,12 @@ import {
     type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { applyBackground } from "./background.ts";
-import { surfaceBgSgr } from "./color.ts";
+import { statusBgSgr, surfaceBgSgr } from "./color.ts";
 
 /** Options for SurfaceEditor: the injected background SGR plus pi's editor options. */
 export type SurfaceEditorOptions = CustomEditorOptions & {
     bgSgr: string;
+    statusBgSgr: string;
 };
 
 /** Columns of background padding left and right of the editor text. */
@@ -52,6 +53,7 @@ interface StatusIndicatorLike {
 
 class SurfaceEditor extends CustomEditor {
     private readonly bgSgr: string;
+    private readonly statusBgSgr: string;
     private statusIndicator?: StatusIndicatorLike;
     private modelLabel = "";
 
@@ -69,6 +71,7 @@ class SurfaceEditor extends CustomEditor {
             paddingX: SIDE_PADDING,
         });
         this.bgSgr = options.bgSgr;
+        this.statusBgSgr = options.statusBgSgr;
     }
 
     /**
@@ -148,7 +151,12 @@ class SurfaceEditor extends CustomEditor {
         // row: blank when idle, so the row count never changes.
         const status =
             this.statusIndicator?.renderInBorder(Math.max(1, innerWidth)) ?? "";
-        const statusRow = this.composeStatusRow(status, left, innerWidth);
+        // The status row sits on a slightly darker strip than the terminal.
+        const statusRow = applyBackground(
+            this.composeStatusRow(status, left, innerWidth),
+            this.statusBgSgr,
+            innerWidth,
+        );
         const out = Array<string>(MARGIN_Y).fill("");
         out.push(...block.map((line) => left + line + left));
         out.push(""); // one blank row between the box and the status
@@ -257,10 +265,12 @@ export default function (pi: ExtensionAPI) {
         if (ctx.mode !== "tui") return;
         ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 80 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
+        const statusBg = statusBgSgr(ctx.ui.theme);
         const initialLabel = modelLabel(ctx.model);
         ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
             const editor = new SurfaceEditor(tui, editorTheme, keybindings, {
                 bgSgr,
+                statusBgSgr: statusBg,
             });
             editor.setModelLabel(initialLabel);
             activeEditor = editor;
