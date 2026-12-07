@@ -215,10 +215,41 @@ function modelLabel(model: { id: string; name?: string } | undefined): string {
 /** The editor of the active session, for model updates. */
 let activeEditor: SurfaceEditor | undefined;
 
+const RESET = "\x1b[0m";
+
+/** Pastel rainbow wheel (RGB), one step per frame. */
+const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
+    [255, 179, 186],
+    [255, 223, 186],
+    [255, 255, 186],
+    [186, 255, 201],
+    [186, 225, 255],
+    [218, 186, 255],
+];
+
+/**
+ * Frames for a comet bar sweeping left-right-left across `width` cells,
+ * cycling through the rainbow as it travels.
+ */
+function sweepFrames(width: number): string[] {
+    const positions = Array.from({ length: width - 2 }, (_, i) => i);
+    const forward = positions.map((p, i) => {
+        const [r, g, b] = RAINBOW[i % RAINBOW.length]!;
+        return (
+            " ".repeat(p) +
+            `\x1b[38;2;${r};${g};${b}m\u2591\u2593\u2588${RESET}` +
+            " ".repeat(width - 3 - p)
+        );
+    });
+    const backward = [...forward].reverse().slice(1, -1);
+    return [...forward, ...backward];
+}
+
 export default function (pi: ExtensionAPI) {
     pi.on("session_start", async (_event, ctx: ExtensionContext) => {
         // TUI-only: theme and editor replacement do not exist in other modes.
         if (ctx.mode !== "tui") return;
+        ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 80 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
         const initialLabel = modelLabel(ctx.model);
         ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
