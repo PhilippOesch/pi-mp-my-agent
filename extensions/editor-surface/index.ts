@@ -226,31 +226,44 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 /**
- * The comet: fading segments with hairline gaps between them (an
- * eighth-block sliver), bright head first.
- */
-const COMET = "\u2588\u2595\u2593\u2595\u2592\u2595\u2591";
-
-/**
- * Frames for a comet bar bouncing between the row edges: the bright
- * head leads the motion, so the comet flips at each side, cycling
- * through the rainbow as it travels.
+ * Frames for a comet of segments bouncing between the row edges,
+ * cycling through the rainbow as it travels. Every segment moves one
+ * cell per frame and reflects at the walls on its own: the bright head
+ * reverses at contact while the tail streams in and compresses against
+ * the wall, then re-expands. No frozen or jumping frames.
  */
 function sweepFrames(width: number): string[] {
-    const flip = [...COMET].reverse().join("");
-    const span = width - COMET.length;
-    let hue = 0;
-    const frame = (comet: string, at: number): string => {
-        const [r, g, b] = RAINBOW[hue++ % RAINBOW.length]!;
-        return (
-            " ".repeat(at) +
-            `\x1b[38;2;${r};${g};${b}m${comet}${RESET}` +
-            " ".repeat(span - at)
-        );
-    };
+    // Bright head first; it starts as the rightmost segment.
+    const SEGMENTS = ["\u2588", "\u2593", "\u2592", "\u2591"];
+    const SPACING = 2;
+    const positions = SEGMENTS.map(
+        (_segment, i) => (SEGMENTS.length - 1 - i) * SPACING,
+    );
+    const dirs = SEGMENTS.map(() => 1);
     const frames: string[] = [];
-    for (let at = 0; at <= span; at++) frames.push(frame(COMET, at));
-    for (let at = span; at >= 0; at--) frames.push(frame(flip, at));
+    const period = 2 * (width - 1);
+    for (let frame = 0; frame < period; frame++) {
+        const cells = Array<string>(width).fill(" ");
+        // Dim first, bright last: overlapping cells keep the brighter glyph.
+        for (let i = SEGMENTS.length - 1; i >= 0; i--) {
+            cells[positions[i]!] = SEGMENTS[i]!;
+        }
+        // Hairline gap between segments two cells apart.
+        for (let i = 0; i + 1 < SEGMENTS.length; i++) {
+            const gap = Math.abs(positions[i]! - positions[i + 1]!);
+            if (gap === SPACING) {
+                cells[Math.min(positions[i]!, positions[i + 1]!) + 1] =
+                    "\u2595";
+            }
+        }
+        const [r, g, b] = RAINBOW[frame % RAINBOW.length]!;
+        frames.push(`\x1b[38;2;${r};${g};${b}m${cells.join("")}${RESET}`);
+        for (let i = 0; i < SEGMENTS.length; i++) {
+            positions[i]! += dirs[i]!;
+            if (positions[i]! <= 0) dirs[i]! = 1;
+            else if (positions[i]! >= width - 1) dirs[i]! = -1;
+        }
+    }
     return frames;
 }
 
