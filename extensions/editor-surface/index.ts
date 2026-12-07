@@ -265,6 +265,7 @@ export default function (pi: ExtensionAPI) {
     pi.on("session_start", async (_event, ctx: ExtensionContext) => {
         // TUI-only: theme and editor replacement do not exist in other modes.
         if (ctx.mode !== "tui") return;
+        ctx.ui.setWorkingMessage("Clanking...");
         ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 70 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
         const initialLabel = modelLabel(ctx.model);
