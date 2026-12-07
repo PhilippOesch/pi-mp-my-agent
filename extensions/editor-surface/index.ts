@@ -234,7 +234,7 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
  */
 function sweepFrames(width: number): string[] {
     // Bright head first; it starts as the rightmost segment.
-    const SEGMENTS = ["\u2588", "\u2593", "\u2592", "\u2591"];
+    const SEGMENTS = ["\u2588", "\u2593", "\u2592", "\u2591", "\u2591"];
     // Spacing 1: the segments form one solid fading bar.
     const SPACING = 1;
     const positions = SEGMENTS.map(
