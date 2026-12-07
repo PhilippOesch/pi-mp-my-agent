@@ -225,8 +225,11 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
     [218, 186, 255],
 ];
 
-/** The comet: fading segments with a gap between them, bright head first. */
-const COMET = "\u2588 \u2593 \u2592 \u2591";
+/**
+ * The comet: fading segments with hairline gaps between them (an
+ * eighth-block sliver), bright head first.
+ */
+const COMET = "\u2588\u2595\u2593\u2595\u2592\u2595\u2591";
 
 /**
  * Frames for a comet bar bouncing between the row edges: the bright
