@@ -6,8 +6,8 @@
  * rows, and every rendered line gets the background color plus full-width
  * padding. Working status and scroll hints render dim on the background rows.
  *
- * Task 2 color source: an appearance-based fallback derived from the theme.
- * Task 3 will replace it with a real terminal background query.
+ * Color source: the theme's userMessageBg token — the same background
+ * user messages get in the transcript.
  *
  * Registered via `ctx.ui.setEditorComponent` on `session_start`.
  */
@@ -18,12 +18,8 @@ import {
     type ExtensionAPI,
     type ExtensionContext,
     type KeybindingsManager,
-    type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
-    colorToRgb,
-    mixColors,
-    rgbColor,
     visibleWidth,
     type EditorTheme,
     type TUI,
@@ -31,6 +27,7 @@ import {
     type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { applyBackground } from "./background.ts";
+import { surfaceBgSgr } from "./color.ts";
 
 /** Options for SurfaceEditor: the injected background SGR plus pi's editor options. */
 export type SurfaceEditorOptions = CustomEditorOptions & {
@@ -208,23 +205,6 @@ class SurfaceEditor extends CustomEditor {
             modelText
         );
     }
-}
-
-/**
- * Appearance-based fallback background SGR for the editor surface.
- *
- * Base color: dark → rgb(16,16,20), light → rgb(240,240,244), mixed 6%
- * toward the theme's text color (dark gets slightly lighter, light
- * slightly darker). Task 3 replaces this with the terminal's real
- * background color.
- */
-export function surfaceBgSgr(theme: Theme): string {
-    const base =
-        theme.appearance === "light"
-            ? rgbColor(240, 240, 244)
-            : rgbColor(16, 16, 20);
-    const mixed = colorToRgb(mixColors(base, theme.colors.text, 0.06));
-    return `\x1b[48;2;${Math.round(mixed.r)};${Math.round(mixed.g)};${Math.round(mixed.b)}m`;
 }
 
 /** Display label for the current model: its name, falling back to its id. */
