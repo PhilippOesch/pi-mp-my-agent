@@ -38,7 +38,7 @@ export type SurfaceEditorOptions = CustomEditorOptions & {
 };
 
 /** Columns of background padding left and right of the editor text. */
-const SIDE_PADDING = 3;
+const SIDE_PADDING = 2;
 
 /** Blank margin around the block: columns left/right, rows above/below. */
 const MARGIN_X = 1;
@@ -56,6 +56,7 @@ interface StatusIndicatorLike {
 class SurfaceEditor extends CustomEditor {
     private readonly bgSgr: string;
     private statusIndicator?: StatusIndicatorLike;
+    private modelLabel = "";
 
     constructor(
         tui: TUI,
@@ -90,11 +91,18 @@ class SurfaceEditor extends CustomEditor {
         super.setWorkingStatusIndicator(indicator as never);
     }
 
+    /** Current model label, shown dim on the right of the status row. */
+    setModelLabel(label: string): void {
+        if (label === this.modelLabel) return;
+        this.modelLabel = label;
+        this.invalidate();
+        this.tui.requestRender();
+    }
+
     protected renderTopBorder(width: number, hiddenLineCount: number): string {
-        const label =
-            this.statusIndicator?.renderInBorder(Math.max(1, width - 6)) ?? "";
+        // Top row stays blank padding; the working status lives at the bottom.
         return applyBackground(
-            this.composeRow(label, "↑", hiddenLineCount, width),
+            this.composeRow("", "↑", hiddenLineCount, width),
             this.bgSgr,
             width,
         );
@@ -139,8 +147,15 @@ class SurfaceEditor extends CustomEditor {
             applyBackground(line, this.bgSgr, innerWidth),
         );
         const left = " ".repeat(marginX);
+        // Working status renders below the box, on its own always-present
+        // row: blank when idle, so the row count never changes.
+        const status =
+            this.statusIndicator?.renderInBorder(Math.max(1, innerWidth)) ?? "";
+        const statusRow = this.composeStatusRow(status, left, innerWidth);
         const out = Array<string>(MARGIN_Y).fill("");
         out.push(...block.map((line) => left + line + left));
+        out.push(""); // one blank row between the box and the status
+        out.push(statusRow);
         out.push(...Array<string>(MARGIN_Y).fill(""));
         return out;
     }
@@ -164,6 +179,35 @@ class SurfaceEditor extends CustomEditor {
         if (labelWidth + hintWidth + 1 > width) return label;
         return label + " ".repeat(width - labelWidth - hintWidth) + hint;
     }
+
+    /**
+     * The row below the box: working status on the left, current model
+     * dim on the right. Either side may be empty; the model drops first
+     * when the two cannot fit.
+     */
+    private composeStatusRow(
+        status: string,
+        left: string,
+        width: number,
+    ): string {
+        const statusText = status
+            ? left + " ".repeat(SIDE_PADDING) + status
+            : "";
+        const modelText = this.modelLabel
+            ? this.borderColor(this.modelLabel)
+            : "";
+        const statusWidth = visibleWidth(statusText);
+        const modelWidth = visibleWidth(modelText);
+        if (statusWidth === 0 && modelWidth === 0) return "";
+        if (statusWidth + modelWidth + 1 > width) {
+            return statusText || modelText;
+        }
+        return (
+            statusText +
+            " ".repeat(width - statusWidth - modelWidth) +
+            modelText
+        );
+    }
 }
 
 /**
@@ -183,14 +227,31 @@ export function surfaceBgSgr(theme: Theme): string {
     return `\x1b[48;2;${Math.round(mixed.r)};${Math.round(mixed.g)};${Math.round(mixed.b)}m`;
 }
 
+/** Display label for the current model: its name, falling back to its id. */
+function modelLabel(model: { id: string; name?: string } | undefined): string {
+    return model ? (model.name ?? model.id) : "";
+}
+
+/** The editor of the active session, for model updates. */
+let activeEditor: SurfaceEditor | undefined;
+
 export default function (pi: ExtensionAPI) {
     pi.on("session_start", async (_event, ctx: ExtensionContext) => {
         // TUI-only: theme and editor replacement do not exist in other modes.
         if (ctx.mode !== "tui") return;
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
-        ctx.ui.setEditorComponent(
-            (tui, editorTheme, keybindings) =>
-                new SurfaceEditor(tui, editorTheme, keybindings, { bgSgr }),
-        );
+        const initialLabel = modelLabel(ctx.model);
+        ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
+            const editor = new SurfaceEditor(tui, editorTheme, keybindings, {
+                bgSgr,
+            });
+            editor.setModelLabel(initialLabel);
+            activeEditor = editor;
+            return editor;
+        });
+    });
+    pi.on("model_select", (_event, ctx: ExtensionContext) => {
+        if (ctx.mode !== "tui") return;
+        activeEditor?.setModelLabel(modelLabel(ctx.model));
     });
 }
