@@ -187,9 +187,7 @@ class SurfaceEditor extends CustomEditor {
         left: string,
         width: number,
     ): string {
-        const statusText = status
-            ? left + " ".repeat(SIDE_PADDING) + status
-            : "";
+        const statusText = status ? left + status : "";
         const modelText = this.modelLabel
             ? this.borderColor(this.modelLabel)
             : "";
