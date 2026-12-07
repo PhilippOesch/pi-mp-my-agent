@@ -229,24 +229,26 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
 const COMET = "\u2591\u2591\u2592\u2593\u2588";
 
 /**
- * Frames for a comet bar sweeping left-right-left across `width` cells,
- * cycling through the rainbow as it travels.
+ * Frames for a comet bar bouncing between the row edges: the bright
+ * head leads the motion, so the comet flips at each side, cycling
+ * through the rainbow as it travels.
  */
 function sweepFrames(width: number): string[] {
-    const positions = Array.from(
-        { length: width - COMET.length + 1 },
-        (_, i) => i,
-    );
-    const forward = positions.map((p, i) => {
-        const [r, g, b] = RAINBOW[i % RAINBOW.length]!;
+    const flip = [...COMET].reverse().join("");
+    const span = width - COMET.length;
+    let hue = 0;
+    const frame = (comet: string, at: number): string => {
+        const [r, g, b] = RAINBOW[hue++ % RAINBOW.length]!;
         return (
-            " ".repeat(p) +
-            `\x1b[38;2;${r};${g};${b}m${COMET}${RESET}` +
-            " ".repeat(width - COMET.length - p)
+            " ".repeat(at) +
+            `\x1b[38;2;${r};${g};${b}m${comet}${RESET}` +
+            " ".repeat(span - at)
         );
-    });
-    const backward = [...forward].reverse().slice(1, -1);
-    return [...forward, ...backward];
+    };
+    const frames: string[] = [];
+    for (let at = 0; at <= span; at++) frames.push(frame(COMET, at));
+    for (let at = span; at >= 0; at--) frames.push(frame(flip, at));
+    return frames;
 }
 
 export default function (pi: ExtensionAPI) {
