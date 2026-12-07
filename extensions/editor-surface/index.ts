@@ -39,7 +39,7 @@ export type SurfaceEditorOptions = CustomEditorOptions & {
 const SIDE_PADDING = 2;
 
 /** Blank margin around the block: columns left/right, rows above/below. */
-const MARGIN_X = 1;
+const MARGIN_X = 0;
 const MARGIN_Y = 1;
 
 /**
