@@ -235,7 +235,8 @@ const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
 function sweepFrames(width: number): string[] {
     // Bright head first; it starts as the rightmost segment.
     const SEGMENTS = ["\u2588", "\u2593", "\u2592", "\u2591"];
-    const SPACING = 2;
+    // Spacing 1: the segments form one solid fading bar.
+    const SPACING = 1;
     const positions = SEGMENTS.map(
         (_segment, i) => (SEGMENTS.length - 1 - i) * SPACING,
     );
@@ -247,14 +248,6 @@ function sweepFrames(width: number): string[] {
         // Dim first, bright last: overlapping cells keep the brighter glyph.
         for (let i = SEGMENTS.length - 1; i >= 0; i--) {
             cells[positions[i]!] = SEGMENTS[i]!;
-        }
-        // Hairline gap between segments two cells apart.
-        for (let i = 0; i + 1 < SEGMENTS.length; i++) {
-            const gap = Math.abs(positions[i]! - positions[i + 1]!);
-            if (gap === SPACING) {
-                cells[Math.min(positions[i]!, positions[i + 1]!) + 1] =
-                    "\u2595";
-            }
         }
         const [r, g, b] = RAINBOW[frame % RAINBOW.length]!;
         frames.push(`\x1b[38;2;${r};${g};${b}m${cells.join("")}${RESET}`);
