@@ -29,6 +29,8 @@ import {
 import { applyBackground } from "./background.ts";
 import { makeSurfaceFooter } from "./footer.ts";
 import { surfaceBgSgr } from "./color.ts";
+import { colorTier, effectiveTier } from "../favorite-models/tiers.ts";
+import { loadTierOverrides } from "../favorite-models/storage.ts";
 
 /** Options for SurfaceEditor: the injected background SGR plus pi's editor options. */
 export type SurfaceEditorOptions = CustomEditorOptions & {
@@ -54,6 +56,8 @@ interface StatusIndicatorLike {
 class SurfaceEditor extends CustomEditor {
     private readonly bgSgr: string;
     private statusIndicator?: StatusIndicatorLike;
+    private modelName = "";
+    private tierText = "";
 
     constructor(
         tui: TUI,
@@ -86,6 +90,25 @@ class SurfaceEditor extends CustomEditor {
     ): void {
         this.statusIndicator = indicator;
         super.setWorkingStatusIndicator(indicator as never);
+    }
+
+    /**
+     * Current model, shown on the right of the status row: the name dim,
+     * its cost tier in the tier color. `unknown` tiers show no word.
+     */
+    setModel(
+        model: { id: string; provider: string; name?: string } | undefined,
+    ): void {
+        const name = model ? (model.name ?? model.id) : "";
+        const tier = model
+            ? effectiveTier(model, loadTierOverrides())
+            : "unknown";
+        const tierText = tier === "unknown" ? "" : colorTier(tier);
+        if (name === this.modelName && tierText === this.tierText) return;
+        this.modelName = name;
+        this.tierText = tierText;
+        this.invalidate();
+        this.tui.requestRender();
     }
 
     protected renderTopBorder(width: number, hiddenLineCount: number): string {
@@ -170,17 +193,40 @@ class SurfaceEditor extends CustomEditor {
     }
 
     /**
-     * The row below the box: the working status (sweep + label) on the left.
-     * Empty when there is no status to show.
+     * The row below the box: working status on the left, current model
+     * dim on the right. Either side may be empty; the model drops first
+     * when the two cannot fit.
      */
     private composeStatusRow(
         status: string,
         left: string,
-        _width: number,
+        width: number,
     ): string {
-        return status ? left + status : "";
+        const statusText = status ? left + status : "";
+        // Name and tier are colored separately: borderColor wraps the name,
+        // and an SGR reset inside would kill its dim color after the tier.
+        const modelText =
+            this.modelName && this.tierText
+                ? `${this.borderColor(this.modelName)} ${this.tierText}`
+                : this.modelName
+                  ? this.borderColor(this.modelName)
+                  : "";
+        const statusWidth = visibleWidth(statusText);
+        const modelWidth = visibleWidth(modelText);
+        if (statusWidth === 0 && modelWidth === 0) return "";
+        if (statusWidth + modelWidth + 1 > width) {
+            return statusText || modelText;
+        }
+        return (
+            statusText +
+            " ".repeat(width - statusWidth - modelWidth) +
+            modelText
+        );
     }
 }
+
+/** The editor of the active session, for model updates. */
+let activeEditor: SurfaceEditor | undefined;
 
 const RESET = "\x1b[0m";
 
@@ -236,14 +282,21 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.setWorkingMessage("Clanking...");
         ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 70 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
-        ctx.ui.setEditorComponent(
-            (tui, editorTheme, keybindings) =>
-                new SurfaceEditor(tui, editorTheme, keybindings, {
-                    bgSgr,
-                }),
-        );
+        ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
+            const editor = new SurfaceEditor(tui, editorTheme, keybindings, {
+                bgSgr,
+            });
+            editor.setModel(ctx.model);
+            activeEditor = editor;
+            return editor;
+        });
+        // Footer without the model: the surface shows it below the box.
         ctx.ui.setFooter((tui, theme, footerData) =>
             makeSurfaceFooter(ctx, tui, theme, footerData),
         );
+    });
+    pi.on("model_select", (_event, ctx: ExtensionContext) => {
+        if (ctx.mode !== "tui") return;
+        activeEditor?.setModel(ctx.model);
     });
 }
