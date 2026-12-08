@@ -2,9 +2,9 @@
  * Editor Surface — footer without the model display.
  *
  * Replaces pi's built-in footer with a near-copy minus the right side
- * (provider, model, thinking level, routed model): the model is already
- * shown below the input box. Keeps the pwd line, token/cost stats, the
- * colored context percentage, and extension status texts.
+ * (provider, model, thinking level, routed model) and without session
+ * cost. Keeps the pwd line, token stats, the colored context percentage,
+ * and extension status texts.
  */
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -16,7 +16,6 @@ interface UsageTotals {
     output: number;
     cacheRead: number;
     cacheWrite: number;
-    cost: number;
 }
 
 const fmtTokens = (n: number): string =>
@@ -28,7 +27,6 @@ function computeTotals(ctx: ExtensionContext): UsageTotals {
         output: 0,
         cacheRead: 0,
         cacheWrite: 0,
-        cost: 0,
     };
     for (const entry of ctx.sessionManager.getBranch()) {
         if (entry.type !== "message" || entry.message.role !== "assistant") {
@@ -39,7 +37,6 @@ function computeTotals(ctx: ExtensionContext): UsageTotals {
         totals.output += message.usage.output;
         totals.cacheRead += message.usage.cacheRead;
         totals.cacheWrite += message.usage.cacheWrite;
-        totals.cost += message.usage.cost.total;
     }
     return totals;
 }
@@ -95,7 +92,6 @@ export function makeSurfaceFooter(
                     `CH${((totals.cacheRead / cacheSum) * 100).toFixed(1)}%`,
                 );
             }
-            if (totals.cost) parts.push(`$${totals.cost.toFixed(3)}`);
 
             const usage = ctx.getContextUsage();
             const contextWindow = usage?.contextWindow ?? 0;
