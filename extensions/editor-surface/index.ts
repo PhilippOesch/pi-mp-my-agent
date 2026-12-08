@@ -29,6 +29,8 @@ import {
 import { applyBackground } from "./background.ts";
 import { makeSurfaceFooter } from "./footer.ts";
 import { surfaceBgSgr } from "./color.ts";
+import { colorTier, effectiveTier } from "../favorite-models/tiers.ts";
+import { loadTierOverrides } from "../favorite-models/storage.ts";
 
 /** Options for SurfaceEditor: the injected background SGR plus pi's editor options. */
 export type SurfaceEditorOptions = CustomEditorOptions & {
@@ -54,7 +56,8 @@ interface StatusIndicatorLike {
 class SurfaceEditor extends CustomEditor {
     private readonly bgSgr: string;
     private statusIndicator?: StatusIndicatorLike;
-    private modelLabel = "";
+    private modelName = "";
+    private tierText = "";
 
     constructor(
         tui: TUI,
@@ -89,10 +92,21 @@ class SurfaceEditor extends CustomEditor {
         super.setWorkingStatusIndicator(indicator as never);
     }
 
-    /** Current model label, shown dim on the right of the status row. */
-    setModelLabel(label: string): void {
-        if (label === this.modelLabel) return;
-        this.modelLabel = label;
+    /**
+     * Current model, shown on the right of the status row: the name dim,
+     * its cost tier in the tier color. `unknown` tiers show no word.
+     */
+    setModel(
+        model: { id: string; provider: string; name?: string } | undefined,
+    ): void {
+        const name = model ? (model.name ?? model.id) : "";
+        const tier = model
+            ? effectiveTier(model, loadTierOverrides())
+            : "unknown";
+        const tierText = tier === "unknown" ? "" : colorTier(tier);
+        if (name === this.modelName && tierText === this.tierText) return;
+        this.modelName = name;
+        this.tierText = tierText;
         this.invalidate();
         this.tui.requestRender();
     }
@@ -189,9 +203,14 @@ class SurfaceEditor extends CustomEditor {
         width: number,
     ): string {
         const statusText = status ? left + status : "";
-        const modelText = this.modelLabel
-            ? this.borderColor(this.modelLabel)
-            : "";
+        // Name and tier are colored separately: borderColor wraps the name,
+        // and an SGR reset inside would kill its dim color after the tier.
+        const modelText =
+            this.modelName && this.tierText
+                ? `${this.borderColor(this.modelName)} ${this.tierText}`
+                : this.modelName
+                  ? this.borderColor(this.modelName)
+                  : "";
         const statusWidth = visibleWidth(statusText);
         const modelWidth = visibleWidth(modelText);
         if (statusWidth === 0 && modelWidth === 0) return "";
@@ -204,11 +223,6 @@ class SurfaceEditor extends CustomEditor {
             modelText
         );
     }
-}
-
-/** Display label for the current model: its name, falling back to its id. */
-function modelLabel(model: { id: string; name?: string } | undefined): string {
-    return model ? (model.name ?? model.id) : "";
 }
 
 /** The editor of the active session, for model updates. */
@@ -268,12 +282,11 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.setWorkingMessage("Clanking...");
         ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 70 });
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
-        const initialLabel = modelLabel(ctx.model);
         ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
             const editor = new SurfaceEditor(tui, editorTheme, keybindings, {
                 bgSgr,
             });
-            editor.setModelLabel(initialLabel);
+            editor.setModel(ctx.model);
             activeEditor = editor;
             return editor;
         });
@@ -284,6 +297,6 @@ export default function (pi: ExtensionAPI) {
     });
     pi.on("model_select", (_event, ctx: ExtensionContext) => {
         if (ctx.mode !== "tui") return;
-        activeEditor?.setModelLabel(modelLabel(ctx.model));
+        activeEditor?.setModel(ctx.model);
     });
 }
