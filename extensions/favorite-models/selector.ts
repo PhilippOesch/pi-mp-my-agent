@@ -381,6 +381,7 @@ export function createSelector(
     render: (width: number) => string[];
     invalidate: () => void;
     handleInput: (data: string) => void;
+    overlay?: boolean;
 } {
     const currentModel = ctx.model;
     const favoriteSet = new Set(favoriteList);
