@@ -58,7 +58,6 @@ import {
     saveFavorites,
     STORAGE_FILENAME,
 } from "./storage.ts";
-import { updateStatus } from "./status.ts";
 import type { TierOverrides } from "./tiers.ts";
 
 const SHORTCUT = Key.ctrl("l");
@@ -67,14 +66,9 @@ export default function favoriteModelsExtension(pi: ExtensionAPI) {
     let favoriteList: string[] = [];
     let tierOverrides: TierOverrides = {};
 
-    pi.on("session_start", (_event, ctx) => {
+    pi.on("session_start", () => {
         favoriteList = loadFavorites();
         tierOverrides = loadTierOverrides();
-        updateStatus(ctx, tierOverrides);
-    });
-
-    pi.on("model_select", (_event, ctx) => {
-        updateStatus(ctx, tierOverrides);
     });
 
     async function runSelector(ctx: ExtensionContext): Promise<void> {
