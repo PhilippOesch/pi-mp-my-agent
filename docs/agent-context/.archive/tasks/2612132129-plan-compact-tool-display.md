@@ -2,7 +2,7 @@
 id: 2612132129
 type: tasks
 project: pi-mp-my-agent
-status: active
+status: done
 created: 2026-12-13
 updated: 2026-12-13
 tags:
@@ -70,24 +70,12 @@ One new extension `compact-tool-display`. It registers a tool renderer resolver 
 
 ### Checkpoint: Complete
 
-- [ ] All spec success criteria met — pending the manual `/reload` verification by the user
-- [ ] Ready for review
+- [x] All spec success criteria met — manual `/reload` verification passed (2026-12-13, after pushing to GitHub and `pi update --extensions`)
+- [x] Ready for review
 
 ## Implementation Notes
 
 - Feature commits: `6a30682` (formatting helpers), `c229da9` (call renderer), `24a9546` (result renderer), `c444bfc` (extension registration). 27 vitest tests, all green.
-- Follow-up commits: `cf8c909` prettier-formatted `ci.yml` (pre-existing `format:check` failure on main, user approved), `e543816` excluded the agent-context vault from prettier (MCP-written markdown is not prettier-formatted and never will be), `0392b2b` committed the local agent-context store (`.agent-context.json` + spec + plan).
-- `npm run check` passes fully. The manual `/reload` verification in a running Pi session is the only open item.
-
-## Risks and Mitigations
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| `Text` wraps long args summaries into extra lines | Medium | Pre-truncate the summary with pi-tui's `truncateToWidth` (already used in editor-surface) so line 1 stays one line |
-| Stale timer after `/reload` during a running tool | Low | Timer lives in `context.state` and is cleared on final or expanded; a stale partial timer only calls `invalidate` on a dead row until it fires once — same exposure as pi's own shell timer |
-| Unknown-tool expanded view diverges slightly from pi's fallback (no `… N more lines` hint) | Low | Documented divergence; collapsed is the two-line target anyway |
-| Another package extension registers a resolver after ours and skips `next()` | Low | Resolvers chain; our extension is last in `pi.extensions` load order so we wrap whatever others produce |
-
-## Open Questions
-
-- None. Behavior while running with no result yet: only line 1 shows until the first partial result arrives (spec's two-line promise holds from the first output update).
+- Follow-up commits: `cf8c909` prettier-formatted `ci.yml` (pre-existing `format:check` failure on main, user approved), `e543816` excluded the agent-context vault from prettier (MCP-written markdown is not prettier-formatted and never will be), `0392b2b` committed the local agent-context store (`.agent-context.json` + spec + plan), `356e5b7` recorded follow-ups.
+- Deployment lesson: the running Pi installs this package from GitHub (`git:github.com/PhilippOesch/pi-mp-my-agent`), not from the dev repo. Local commits are invisible until pushed AND `pi update --extensions` reconciles the installed copy.
+- `npm run check` passes fully. User verified the two-line collapsed display live after `/reload`.
