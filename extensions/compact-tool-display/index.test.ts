@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { createCallRenderer } from "./index.ts";
+import { createCallRenderer, createResultRenderer } from "./index.ts";
 
 /** Theme passthrough: styling is visual only, the tests assert plain text. */
 const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s } as unknown as Theme;
@@ -11,6 +11,8 @@ const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s } as un
  * ToolRenderContext is not exported from the package root.
  */
 type RenderContext = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
+/** The result type, derived the same way: pi does not export AgentToolResult generically. */
+type ToolResult = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
 
 const makeContext = (overrides: Partial<RenderContext> = {}): RenderContext =>
   ({
@@ -64,5 +66,108 @@ describe("createCallRenderer", () => {
     const context = makeContext();
     render({ command: "ls" }, theme, context);
     expect(context.state.startedAt).toBeTypeOf("number");
+  });
+});
+
+describe("createResultRenderer", () => {
+  const textResult = {
+    content: [{ type: "text", text: "line1\nline2" }],
+    isError: false,
+  } as unknown as ToolResult;
+
+  it("renders one duration line for a partial result while running", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const context = makeContext({ state: { startedAt: 1_000_000 } });
+    const render = createResultRenderer("bash", undefined);
+    const component = render(textResult, { expanded: false, isPartial: true }, theme, context);
+    expect(component.render(80)).toEqual(["  Elapsed 0.0s"]);
+    vi.useRealTimers();
+  });
+
+  it("starts a one-second redraw interval while partial and clears it when final", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const invalidate = vi.fn();
+    const context = makeContext({ state: { startedAt: 1_000_000 }, invalidate });
+    const render = createResultRenderer("bash", undefined);
+
+    render(textResult, { expanded: false, isPartial: true }, theme, context);
+    vi.advanceTimersByTime(1_000);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(context.state.interval).toBeDefined();
+
+    render(textResult, { expanded: false, isPartial: false }, theme, {
+      ...context,
+      durationMs: 300,
+    });
+    vi.advanceTimersByTime(5_000);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(context.state.interval).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it("renders the recorded duration for a final result", () => {
+    const render = createResultRenderer("bash", undefined);
+    const component = render(textResult, { expanded: false, isPartial: false }, theme, makeContext({ durationMs: 300 }));
+    expect(component.render(80)).toEqual(["  Took 0.3s"]);
+  });
+
+  it("falls back to its own clock when a final result has no duration", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_010_000);
+    const render = createResultRenderer("bash", undefined);
+    const component = render(textResult, { expanded: false, isPartial: false }, theme, makeContext({ state: { startedAt: 1_000_000 } }));
+    expect(component.render(80)).toEqual(["  Took 10.0s"]);
+    vi.useRealTimers();
+  });
+
+  it("renders nothing when there is no timing information", () => {
+    const render = createResultRenderer("bash", undefined);
+    const component = render(textResult, { expanded: false, isPartial: false }, theme, makeContext({ durationMs: undefined }));
+    expect(component.render(80)).toEqual([]);
+  });
+
+  it("clears the interval when an error result is final", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const invalidate = vi.fn();
+    const context = makeContext({ state: { startedAt: 1_000_000 }, invalidate });
+    const render = createResultRenderer("bash", undefined);
+    render(textResult, { expanded: false, isPartial: true }, theme, context);
+
+    render({ ...textResult, isError: true }, { expanded: false, isPartial: false }, theme, {
+      ...context,
+      isError: true,
+      durationMs: 300,
+    });
+    vi.advanceTimersByTime(5_000);
+    expect(invalidate).toHaveBeenCalledTimes(0);
+    vi.useRealTimers();
+  });
+
+  it("does not start an interval when expanded", () => {
+    vi.useFakeTimers();
+    const invalidate = vi.fn();
+    const context = makeContext({ expanded: true, state: { startedAt: 1_000_000 }, invalidate });
+    const render = createResultRenderer("bash", undefined);
+    render(textResult, { expanded: true, isPartial: true }, theme, context);
+    vi.advanceTimersByTime(5_000);
+    expect(invalidate).toHaveBeenCalledTimes(0);
+    vi.useRealTimers();
+  });
+
+  it("delegates to the base result renderer when expanded", () => {
+    const child = { render: () => ["full output"], invalidate: () => {} };
+    const base: ToolRenderers = { renderResult: () => child };
+    const render = createResultRenderer("bash", base);
+    const component = render(textResult, { expanded: true, isPartial: false }, theme, makeContext({ expanded: true }));
+    expect(component).toBe(child);
+  });
+
+  it("renders full text output when expanded without a base renderer", () => {
+    const render = createResultRenderer("bash", undefined);
+    const component = render(textResult, { expanded: true, isPartial: false }, theme, makeContext({ expanded: true }));
+    expect(component.render(80)).toEqual(["line1", "line2"]);
   });
 });

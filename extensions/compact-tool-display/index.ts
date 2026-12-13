@@ -9,7 +9,7 @@
 
 import type { Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { stateIcon, summarizeArgs } from "./format.ts";
+import { formatDuration, stateIcon, summarizeArgs } from "./format.ts";
 
 /** Component that renders fixed lines, each cut to the viewport width. */
 function linesComponent(lines: () => string[]): Component {
@@ -86,5 +86,78 @@ export function createCallRenderer(
       return child ? withIconPrefix(child, icon) : linesComponent(() => expandedFallbackLines(toolName, args, theme, icon));
     }
     return linesComponent(() => [collapsedTitleLine(toolName, args, theme, icon)]);
+  };
+}
+
+/** Per-row timer state, shared between the call and result renderers. */
+interface TimerState {
+  startedAt?: number;
+  endedAt?: number;
+  interval?: ReturnType<typeof setInterval>;
+}
+
+/**
+ * The duration line: `Took` with the recorded duration for a final result,
+ * `Elapsed` from the row's own clock while running. Undefined without any
+ * timing information.
+ */
+function timerLine(
+  state: TimerState,
+  context: { durationMs: number | undefined },
+  isPartial: boolean,
+  theme: Theme,
+): string | undefined {
+  if (!isPartial && context.durationMs !== undefined) {
+    return theme.fg("muted", `  Took ${formatDuration(context.durationMs)}`);
+  }
+  if (state.startedAt === undefined) {
+    return undefined;
+  }
+  const endTime = state.endedAt ?? Date.now();
+  return theme.fg("muted", `  ${isPartial ? "Elapsed" : "Took"} ${formatDuration(endTime - state.startedAt)}`);
+}
+
+/** Expanded result lines without a base renderer: the full text output. */
+function fallbackResultLines(
+  result: { content: Array<{ type: string; text?: string }> },
+  theme: Theme,
+): string[] {
+  const text = result.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+  return text ? text.split("\n").map((line) => theme.fg("toolOutput", line)) : [];
+}
+
+/**
+ * Build the wrapped result renderer for one tool. Collapsed, it renders
+ * exactly one duration line (or nothing without timing information).
+ * Expanded, it delegates to the base renderer unchanged, or falls back to
+ * the full text output when there is no base.
+ */
+export function createResultRenderer(
+  toolName: string,
+  base: ToolRenderers | undefined,
+): NonNullable<ToolRenderers["renderResult"]> {
+  return (result, options, theme, context) => {
+    const state = context.state as TimerState;
+    if (state.startedAt !== undefined && options.isPartial && !options.expanded && !state.interval) {
+      state.interval = setInterval(() => context.invalidate(), 1000);
+    }
+    if (!options.isPartial || context.isError) {
+      if (state.interval) {
+        clearInterval(state.interval);
+        state.interval = undefined;
+      }
+      state.endedAt ??= Date.now();
+    }
+    if (options.expanded) {
+      const child = base?.renderResult?.(result, options, theme, context);
+      return child ?? linesComponent(() => fallbackResultLines(result, theme));
+    }
+    return linesComponent(() => {
+      const line = timerLine(state, context, options.isPartial, theme);
+      return line ? [line] : [];
+    });
   };
 }
