@@ -75,8 +75,9 @@ One new extension `compact-tool-display`. It registers a tool renderer resolver 
 
 ## Implementation Notes
 
-- Commits: `6a30682` (formatting helpers), `c229da9` (call renderer), `24a9546` (result renderer), `c444bfc` (extension registration). 27 vitest tests, all green.
-- Pre-existing issue found during final check: `.github/workflows/ci.yml` fails `prettier --check` on main, independent of this work. Surfaced to the user, not fixed here (CI config is ask-first).
+- Feature commits: `6a30682` (formatting helpers), `c229da9` (call renderer), `24a9546` (result renderer), `c444bfc` (extension registration). 27 vitest tests, all green.
+- Follow-up commits: `cf8c909` prettier-formatted `ci.yml` (pre-existing `format:check` failure on main, user approved), `e543816` excluded the agent-context vault from prettier (MCP-written markdown is not prettier-formatted and never will be), `0392b2b` committed the local agent-context store (`.agent-context.json` + spec + plan).
+- `npm run check` passes fully. The manual `/reload` verification in a running Pi session is the only open item.
 
 ## Risks and Mitigations
 
