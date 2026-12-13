@@ -46,7 +46,8 @@
             "./extensions/path-blacklist/index.ts",
             "./extensions/read-mode-toggle/index.ts",
             "./extensions/subagents/src/index.ts",
-            "./extensions/todo/index.ts"
+            "./extensions/todo/index.ts",
+            "./extensions/compact-tool-display/index.ts"
         ],
         "themes": [
             "./themes/*.json"
