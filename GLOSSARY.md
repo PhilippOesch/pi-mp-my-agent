@@ -9,3 +9,7 @@ The deep module that owns everything between agent files on disk and consumers i
 ## Agent index
 
 The frozen snapshot returned by `registry.resolve(cwd, scope)`. Answers "which agents exist under this scope": look up by name, list all, filter by source or confirmation flag, project directory. Travels through the dispatch context; consumers query it instead of receiving raw agent arrays.
+
+## Comet indicator
+
+The editor surface's working-status animation: a comet of segments that bounces across the row and cycles rainbow colors. Lives in `comet.ts` behind a zero-parameter interface; all tuning stays inside. _Avoid_: sweep.

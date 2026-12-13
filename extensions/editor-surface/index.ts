@@ -29,6 +29,7 @@ import {
 import { applyBackground } from "./background.ts";
 import { makeSurfaceFooter } from "./footer.ts";
 import { surfaceBgSgr } from "./color.ts";
+import { cometIndicator } from "./comet.ts";
 import { colorTier, effectiveTier } from "../favorite-models/tiers.ts";
 import { loadTierOverrides } from "../favorite-models/storage.ts";
 
@@ -228,59 +229,12 @@ class SurfaceEditor extends CustomEditor {
 /** The editor of the active session, for model updates. */
 let activeEditor: SurfaceEditor | undefined;
 
-const RESET = "\x1b[0m";
-
-/** Pastel rainbow wheel (RGB), one step per frame. */
-const RAINBOW: ReadonlyArray<readonly [number, number, number]> = [
-    [255, 179, 186],
-    [255, 223, 186],
-    [255, 255, 186],
-    [186, 255, 201],
-    [186, 225, 255],
-    [218, 186, 255],
-];
-
-/**
- * Frames for a comet of segments bouncing between the row edges,
- * cycling through the rainbow as it travels. Every segment moves one
- * cell per frame and reflects at the walls on its own: the bright head
- * reverses at contact while the tail streams in and compresses against
- * the wall, then re-expands. No frozen or jumping frames.
- */
-function sweepFrames(width: number): string[] {
-    // Bright head first; it starts as the rightmost segment.
-    const SEGMENTS = ["\u25c9", "\u25ce", "\u25cb", "\u00b7", "\u00b7"];
-    // Spacing 1: the segments form one solid fading bar.
-    const SPACING = 1;
-    const positions = SEGMENTS.map(
-        (_segment, i) => (SEGMENTS.length - 1 - i) * SPACING,
-    );
-    const dirs = SEGMENTS.map(() => 1);
-    const frames: string[] = [];
-    const period = 2 * (width - 1);
-    for (let frame = 0; frame < period; frame++) {
-        const cells = Array<string>(width).fill(" ");
-        // Dim first, bright last: overlapping cells keep the brighter glyph.
-        for (let i = SEGMENTS.length - 1; i >= 0; i--) {
-            cells[positions[i]!] = SEGMENTS[i]!;
-        }
-        const [r, g, b] = RAINBOW[frame % RAINBOW.length]!;
-        frames.push(`\x1b[38;2;${r};${g};${b}m${cells.join("")}${RESET}`);
-        for (let i = 0; i < SEGMENTS.length; i++) {
-            positions[i]! += dirs[i]!;
-            if (positions[i]! <= 0) dirs[i]! = 1;
-            else if (positions[i]! >= width - 1) dirs[i]! = -1;
-        }
-    }
-    return frames;
-}
-
 export default function (pi: ExtensionAPI) {
     pi.on("session_start", async (_event, ctx: ExtensionContext) => {
         // TUI-only: theme and editor replacement do not exist in other modes.
         if (ctx.mode !== "tui") return;
         ctx.ui.setWorkingMessage("Clanking...");
-        ctx.ui.setWorkingIndicator({ frames: sweepFrames(10), intervalMs: 70 });
+        ctx.ui.setWorkingIndicator(cometIndicator());
         const bgSgr = surfaceBgSgr(ctx.ui.theme);
         ctx.ui.setEditorComponent((tui, editorTheme, keybindings) => {
             const editor = new SurfaceEditor(tui, editorTheme, keybindings, {
