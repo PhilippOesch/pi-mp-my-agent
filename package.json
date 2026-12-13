@@ -33,10 +33,12 @@
             "./extensions/block-command.ts",
             "./extensions/btw.ts",
             "./extensions/command-approval/index.ts",
+            "./extensions/compact-tool-display/index.ts",
             "./extensions/editor-surface/index.ts",
             "./extensions/exit-command.ts",
             "./extensions/favorite-models/index.ts",
             "./extensions/herdr-agent-state.ts",
+            "./extensions/herdr-approval-bridge.ts",
             "./extensions/hidden-thinking-label.ts",
             "./extensions/instructions.ts",
             "./extensions/lsp/index.ts",
@@ -46,8 +48,7 @@
             "./extensions/path-blacklist/index.ts",
             "./extensions/read-mode-toggle/index.ts",
             "./extensions/subagents/src/index.ts",
-            "./extensions/todo/index.ts",
-            "./extensions/compact-tool-display/index.ts"
+            "./extensions/todo/index.ts"
         ],
         "themes": [
             "./themes/*.json"
