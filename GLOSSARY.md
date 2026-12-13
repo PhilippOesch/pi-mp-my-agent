@@ -13,3 +13,7 @@ The frozen snapshot returned by `registry.resolve(cwd, scope)`. Answers "which a
 ## Comet indicator
 
 The editor surface's working-status animation: a comet of segments that bounces across the row and cycles rainbow colors. Lives in `comet.ts` behind a zero-parameter interface; all tuning stays inside. _Avoid_: sweep.
+
+## Surface footer
+
+The editor surface's replacement for pi's built-in footer: the same pwd line, token stats, and context percentage, minus the model/cost right side. An adapter gathers and memoizes session data; a pure builder turns it into lines. Matching pi's formats is intentional — divergence is a defect.
