@@ -7,3 +7,5 @@ plans/
 
 # Vendored skill content — keep upstream formatting
 skills/
+# MCP-written agent-context vault — machine formatting
+docs/agent-context/
