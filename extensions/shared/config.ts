@@ -51,11 +51,7 @@ export function isKeyId(value: unknown): value is KeyId {
 }
 
 export const DEFAULT_APPROVAL_COMMANDS = [
-  "git commit",
   "git push",
-  "git merge",
-  "git cherry-pick",
-  "git rebase",
 ] as const;
 
 export const CommandApprovalConfigSchema = Type.Object(
