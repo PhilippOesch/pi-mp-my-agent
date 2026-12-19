@@ -74,9 +74,7 @@ describe("hooks", () => {
         );
         expect(snapshot.cached).not.toBeNull();
         expect(snapshot.dirty).toBe(false);
-        expect(snapshot.lastBuildDay).toBe(
-            new Date().toISOString().slice(0, 10),
-        );
+        expect(snapshot.lastBuildDay).toBe(todayStr());
     });
 
     it("generateExitSummary skips short sessions", async () => {
@@ -93,13 +91,7 @@ describe("hooks", () => {
         );
         const { readFile } = await import("node:fs/promises");
         await expect(
-            readFile(
-                join(
-                    paths.daily,
-                    `${new Date().toISOString().slice(0, 10)}.md`,
-                ),
-                "utf8",
-            ),
+            readFile(join(paths.daily, `${todayStr()}.md`), "utf8"),
         ).rejects.toThrow(/ENOENT/);
     });
 
@@ -128,10 +120,7 @@ describe("hooks", () => {
         );
         const content = await (
             await import("node:fs/promises")
-        ).readFile(
-            join(paths.daily, `${new Date().toISOString().slice(0, 10)}.md`),
-            "utf8",
-        );
+        ).readFile(join(paths.daily, `${todayStr()}.md`), "utf8");
         expect(content).toContain("Session Summary");
         expect(content).toContain("chose X");
     });

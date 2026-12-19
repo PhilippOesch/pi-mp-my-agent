@@ -15,13 +15,7 @@ vi.mock(
   async () => import("./testing/__mocks__/node:fs/promises.ts"),
 );
 
-const DEFAULT_COMMANDS = [
-  "git commit",
-  "git push",
-  "git merge",
-  "git cherry-pick",
-  "git rebase",
-];
+const DEFAULT_COMMANDS = ["git push"];
 
 describe("loadConfig", () => {
   const tempDir: string = "some/path";
@@ -390,7 +384,7 @@ describe("loadConfig", () => {
     },
   );
 
-  it("defaults the commandApproval section to the five git commands when absent", async () => {
+  it("defaults the commandApproval section to the default git commands when absent", async () => {
     seedFs({
       [path.join(tempDir, CONFIG_FILE_NAME)]: JSON.stringify({
         agents: { whitelist: ["worker"] },

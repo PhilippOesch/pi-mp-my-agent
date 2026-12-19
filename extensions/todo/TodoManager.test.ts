@@ -1,10 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-    DefaultTodoManager,
-    Todo,
-    TodoManager,
-    TodoManagerState,
-} from "./TodoManager.ts";
+import { describe, expect, it } from "vitest";
+import { DefaultTodoManager, Todo, TodoManagerState } from "./TodoManager.ts";
 
 describe("DefaultTodoManager", () => {
     it("created without errors", () => {

@@ -50,9 +50,7 @@ export function isKeyId(value: unknown): value is KeyId {
   );
 }
 
-export const DEFAULT_APPROVAL_COMMANDS = [
-  "git push",
-] as const;
+export const DEFAULT_APPROVAL_COMMANDS = ["git push"] as const;
 
 export const CommandApprovalConfigSchema = Type.Object(
   {

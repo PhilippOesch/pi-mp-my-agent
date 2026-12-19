@@ -155,9 +155,8 @@ unavailable (headless main session, relay disabled), gated commands block in
 the worker with a reason telling it to report back. Dialogs stay open until
 answered; there is no timeout.
 
-`commandApproval.commands` (default: `["git commit", "git push",
-"git merge", "git cherry-pick", "git rebase"]`) lists the commands that
-require approval before they run.
+`commandApproval.commands` (default: `["git push"]`) lists the commands
+that require approval before they run.
 
 `mcp.json`, `auth.json`, `trust.json`, `models-store.json`, `memory/`, and
 `sessions/` are generated at runtime and are not tracked.

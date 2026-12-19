@@ -6,7 +6,7 @@
  *
  * The approval list comes from the `commandApproval.commands` key in the
  * package config file (`pi-mp-my-agent.config.json` in the agent dir) and
- * defaults to the five git history-changing commands.
+ * defaults to `git push` (history-changing push).
  *
  * Each configured entry matches case-insensitively at word boundaries; the
  * whitespace between the words of a multi-word entry is flexible. The match

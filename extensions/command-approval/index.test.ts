@@ -141,7 +141,7 @@ describe("command-approval gate", () => {
         const ctx = { hasUI: true, ui: { confirm } };
 
         const result = await handler(
-            bashEvent("approved-call", "git commit -am x"),
+            bashEvent("approved-call", "git push origin main"),
             ctx,
         );
         expect(result).toBeUndefined();
@@ -208,7 +208,7 @@ describe("command-approval gate", () => {
             },
         };
 
-        const long = `git commit -m ${"x".repeat(200)}`;
+        const long = `git push ${"x".repeat(200)}`;
         await handler(bashEvent("preview-call", long), ctx);
         expect(preview).toContain("Command:\n$ ");
         expect(preview.length).toBeLessThanOrEqual(
@@ -235,7 +235,10 @@ describe("command-approval gate", () => {
         const confirm = vi.fn(() => Promise.resolve(true));
         const ctx = { hasUI: true, ui: { confirm } };
         expect(
-            await handler(bashEvent("default-hit", "git cherry-pick x"), ctx),
+            await handler(
+                bashEvent("default-hit", "git push origin main"),
+                ctx,
+            ),
         ).toBeUndefined();
         expect(
             await handler(bashEvent("default-miss", "npm test"), ctx),
