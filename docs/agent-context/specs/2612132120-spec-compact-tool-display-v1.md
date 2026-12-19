@@ -2,13 +2,13 @@
 id: 2612132120
 type: specs
 project: pi-mp-my-agent
-status: active
+state: active
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-16
 tags:
-    - spec
-    - extension
-    - tool-rendering
+  - spec
+  - extension
+  - tool-rendering
 audience: both
 ---
 

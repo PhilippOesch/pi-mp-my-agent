@@ -2,9 +2,9 @@
 id: 2612132129
 type: tasks
 project: pi-mp-my-agent
-status: done
+state: done
 created: 2026-12-13
-updated: 2026-12-13
+updated: 2026-12-16
 tags:
   - plan
   - extension
