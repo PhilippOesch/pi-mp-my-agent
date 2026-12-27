@@ -54,9 +54,6 @@
             "./themes/*.json"
         ]
     },
-    "dependencies": {
-        "marked": "^18.1.0"
-    },
     "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.4.0",
         "@earendil-works/pi-tui": "1.4.0",
